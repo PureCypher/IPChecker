@@ -240,6 +240,32 @@ export class CacheService {
   }
 
   /**
+   * Get a value by arbitrary key (for non-IP cache entries)
+   */
+  async getByKey<T>(key: string): Promise<T | null> {
+    try {
+      const data = await this.redis.get(key);
+      if (!data) return null;
+      return JSON.parse(data) as T;
+    } catch (error) {
+      logger.error({ error, key }, 'Cache getByKey error');
+      return null;
+    }
+  }
+
+  /**
+   * Set a value by arbitrary key with custom TTL (for non-IP cache entries)
+   */
+  async setByKey<T>(key: string, value: T, ttlSeconds: number): Promise<void> {
+    try {
+      const data = JSON.stringify(value);
+      await this.redis.setex(key, ttlSeconds, data);
+    } catch (error) {
+      logger.error({ error, key }, 'Cache setByKey error');
+    }
+  }
+
+  /**
    * Clear all cache entries (for testing/admin)
    */
   async clear(): Promise<void> {
