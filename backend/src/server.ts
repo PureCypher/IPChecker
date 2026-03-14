@@ -11,6 +11,7 @@ import { healthRoutes } from './routes/health.js';
 import { adminRoutes } from './routes/admin.js';
 import { statsRoutes } from './routes/stats.js';
 import { streamingLookupRoutes } from './routes/streaming-lookup.js';
+import { whoisRoutes } from './routes/whois.js';
 import { metricsRoutes } from './routes/metrics.js';
 import { metrics } from './utils/metrics.js';
 import { existsSync, readFileSync } from 'fs';
@@ -97,6 +98,7 @@ async function main() {
         { name: 'lookup', description: 'IP lookup operations' },
         { name: 'health', description: 'Health check endpoints' },
         { name: 'admin', description: 'Admin operations (requires API key)' },
+        { name: 'whois', description: 'WHOIS lookup with LLM analysis' },
       ],
       components: {
         securitySchemes: {
@@ -240,6 +242,19 @@ async function main() {
     ipLookupService,
   });
 
+  // WHOIS route (uses shared cache and LLM services)
+  const { CacheService: WhoisCacheServiceClass } = await import('./services/cache.js');
+  const { LLMAnalysisService: WhoisLlmServiceClass } = await import('./services/llm-analysis.js');
+  const whoisCacheService = new WhoisCacheServiceClass();
+  await whoisCacheService.connect();
+  const whoisLlmService = new WhoisLlmServiceClass();
+
+  await fastify.register(whoisRoutes, {
+    prefix: '/api/v1',
+    cacheService: whoisCacheService,
+    llmService: whoisLlmService,
+  });
+
   // Metrics endpoint (no auth, no prefix — exposed at /metrics)
   await fastify.register(metricsRoutes);
 
@@ -294,6 +309,7 @@ async function main() {
   const shutdown = async () => {
     fastify.log.info('Shutting down gracefully...');
     await ipLookupService.shutdown();
+    await whoisCacheService.disconnect();
     await fastify.close();
     process.exit(0);
   };

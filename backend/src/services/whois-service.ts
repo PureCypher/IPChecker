@@ -91,8 +91,8 @@ export class WhoisService {
       const result = await whoisJson(normalized);
 
       const whoisData: Record<string, string | string[]> = Array.isArray(result)
-        ? (result[0] ?? {})
-        : (result ?? {});
+        ? ((result[0] ?? {}) as Record<string, string | string[]>)
+        : ((result ?? {}) as Record<string, string | string[]>);
 
       const rawWhois = Object.entries(whoisData)
         .map(([key, value]) => {
