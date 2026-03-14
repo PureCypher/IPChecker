@@ -345,6 +345,34 @@ export const SystemHealthSchema = z.object({
 export type SystemHealth = z.infer<typeof SystemHealthSchema>;
 
 // ═════════════════════════════════════════════════════
+// WHOIS Lookup Types
+// ═════════════════════════════════════════════════════
+
+export const WhoisLlmAnalysisSchema = z.object({
+  summary: z.string(),
+  registrationFlags: z.array(z.string()),
+  ownershipContext: z.string(),
+  socRelevance: z.string(),
+  confidence: z.enum(['high', 'medium', 'low']),
+  analysedAt: z.string(),
+});
+
+export type WhoisLlmAnalysis = z.infer<typeof WhoisLlmAnalysisSchema>;
+
+export const WhoisResponseSchema = z.object({
+  target: z.string(),
+  whoisData: z.record(z.union([z.string(), z.array(z.string())])).nullable(),
+  rawWhois: z.string(),
+  llmAnalysis: WhoisLlmAnalysisSchema.nullable(),
+  whoisError: z.string().optional(),
+  llmError: z.string().optional(),
+  cached: z.boolean(),
+  cachedAt: z.string().nullable(),
+});
+
+export type WhoisResponse = z.infer<typeof WhoisResponseSchema>;
+
+// ═════════════════════════════════════════════════════
 // Validation Error Types
 // ═════════════════════════════════════════════════════
 
