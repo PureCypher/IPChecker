@@ -210,6 +210,99 @@ export class LLMAnalysisService {
   }
 
   /**
+   * Call the LLM with a custom system prompt and user message.
+   * Returns raw text response or null on failure.
+   * Used by WHOIS service and other features that need custom prompts.
+   */
+  async callWithPrompt(systemPrompt: string, userMessage: string): Promise<string | null> {
+    if (!this.enabled) return null;
+
+    try {
+      if (this.provider === 'openai') {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
+
+        try {
+          const response = await fetch(`${this.openaiApiUrl}/chat/completions`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${this.openaiApiKey}`,
+            },
+            body: JSON.stringify({
+              model: this.model,
+              messages: [
+                { role: 'system', content: systemPrompt },
+                { role: 'user', content: userMessage },
+              ],
+              temperature: 0.3,
+              max_tokens: 800,
+              response_format: { type: 'json_object' },
+            }),
+            signal: controller.signal,
+          });
+
+          clearTimeout(timeout);
+
+          if (!response.ok) {
+            const errorBody = await response.text().catch(() => '');
+            logger.error({ status: response.status, body: errorBody }, 'LLM callWithPrompt API error');
+            return null;
+          }
+
+          const data = (await response.json()) as OpenAIChatResponse;
+          return data.choices?.[0]?.message?.content ?? null;
+        } finally {
+          clearTimeout(timeout);
+        }
+      }
+
+      // Ollama path - use /api/chat with messages array
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
+
+      try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (this.ollamaApiKey) {
+          headers['Authorization'] = `Bearer ${this.ollamaApiKey}`;
+        }
+
+        const response = await fetch(`${this.ollamaUrl}/api/chat`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            model: this.model,
+            messages: [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: userMessage },
+            ],
+            stream: false,
+            format: 'json',
+          }),
+          signal: controller.signal,
+        });
+
+        if (!response.ok) {
+          logger.error({ status: response.status }, 'LLM callWithPrompt Ollama error');
+          return null;
+        }
+
+        const data = (await response.json()) as { message?: { content?: string } };
+        return data.message?.content ?? null;
+      } finally {
+        clearTimeout(timeout);
+      }
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') {
+        logger.warn('LLM callWithPrompt timed out');
+      } else {
+        logger.error({ error }, 'LLM callWithPrompt failed');
+      }
+      return null;
+    }
+  }
+
+  /**
    * Build the analysis prompt from IP record data
    */
   private buildAnalysisPrompt(record: CorrelatedIpRecord): string {
