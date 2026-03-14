@@ -9,6 +9,7 @@ import { LookupProgress } from './components/LookupProgress';
 import { BulkLookup } from './components/BulkLookup';
 import { Dashboard } from './components/Dashboard';
 import { ComparisonView } from './components/ComparisonView';
+import { WhoisPanel } from './components/WhoisPanel';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { KeyboardShortcutsHelp } from './components/KeyboardShortcutsHelp';
 import { useStreamingLookup } from './hooks/useStreamingLookup';
@@ -24,7 +25,7 @@ const queryClient = new QueryClient({
   },
 });
 
-type TabType = 'lookup' | 'bulk' | 'compare' | 'dashboard';
+type TabType = 'lookup' | 'bulk' | 'compare' | 'whois' | 'dashboard';
 
 function AppContent() {
   const [activeTab, setActiveTab] = useState<TabType>('lookup');
@@ -114,6 +115,15 @@ function AppContent() {
       icon: (
         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+        </svg>
+      ),
+    },
+    {
+      id: 'whois',
+      label: 'WHOIS',
+      icon: (
+        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9" />
         </svg>
       ),
     },
@@ -210,6 +220,14 @@ function AppContent() {
           <div className="container mx-auto px-4 py-8">
             <div className="max-w-6xl mx-auto">
               <ComparisonView />
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'whois' && (
+          <div className="container mx-auto px-4 py-8">
+            <div className="max-w-4xl mx-auto">
+              <WhoisPanel />
             </div>
           </div>
         )}

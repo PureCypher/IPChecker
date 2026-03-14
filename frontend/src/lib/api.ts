@@ -4,6 +4,7 @@ import type {
   ErrorResponse,
   ProviderHealth,
   SystemHealth,
+  WhoisResponse,
 } from '@ipintel/shared';
 
 const API_BASE = '/api';
@@ -123,6 +124,24 @@ export class ApiClient {
 
     if (!response.ok) {
       throw new Error('Failed to fetch threat distribution');
+    }
+
+    return response.json();
+  }
+
+  /**
+   * WHOIS lookup for IP or domain
+   */
+  async fetchWhois(target: string): Promise<WhoisResponse> {
+    const response = await this.fetchWithTimeout(
+      `${API_BASE}/v1/whois?target=${encodeURIComponent(target)}`,
+      {},
+      LOOKUP_TIMEOUT_MS
+    );
+
+    if (!response.ok) {
+      const error = await response.json();
+      throw new ApiError(error.error, error.code, response.status, error);
     }
 
     return response.json();
