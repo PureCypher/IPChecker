@@ -5,6 +5,7 @@ import type {
   ProviderHealth,
   SystemHealth,
   WhoisResponse,
+  ReverseDnsResponse,
 } from '@ipintel/shared';
 
 const API_BASE = '/api';
@@ -136,6 +137,28 @@ export class ApiClient {
     const response = await this.fetchWithTimeout(
       `${API_BASE}/v1/whois?target=${encodeURIComponent(target)}`,
       {},
+      LOOKUP_TIMEOUT_MS
+    );
+
+    if (!response.ok) {
+      const error = await response.json();
+      throw new ApiError(error.error, error.code, response.status, error);
+    }
+
+    return response.json();
+  }
+
+  /**
+   * Reverse DNS batch lookup for a list of IPs
+   */
+  async reverseDnsBatch(ips: string[]): Promise<ReverseDnsResponse> {
+    const response = await this.fetchWithTimeout(
+      `${API_BASE}/v1/reverse-dns`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ips }),
+      },
       LOOKUP_TIMEOUT_MS
     );
 
