@@ -1,9 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// Hoisted mock fns for Redis
-const mockRedisGet = vi.fn();
-const mockRedisSetex = vi.fn();
-const mockRedisQuit = vi.fn();
+// Hoist mock fns so they're available in vi.mock() factories
+const { mockRedisGet, mockRedisSetex, mockRedisQuit, mockReverse, mockResolve4, mockResolve6 } =
+  vi.hoisted(() => ({
+    mockRedisGet: vi.fn(),
+    mockRedisSetex: vi.fn(),
+    mockRedisQuit: vi.fn(),
+    mockReverse: vi.fn(),
+    mockResolve4: vi.fn(),
+    mockResolve6: vi.fn(),
+  }));
 
 vi.mock('ioredis', () => ({
   default: vi.fn(function (this: {
@@ -16,11 +22,6 @@ vi.mock('ioredis', () => ({
     this.quit = mockRedisQuit;
   }),
 }));
-
-// Mock dns module
-const mockReverse = vi.fn();
-const mockResolve4 = vi.fn();
-const mockResolve6 = vi.fn();
 
 vi.mock('node:dns', () => ({
   default: {
@@ -178,7 +179,7 @@ describe('ReverseDnsService', () => {
       mockReverse.mockResolvedValue(['dns.google']);
       mockResolve4.mockResolvedValue(['8.8.8.8']);
 
-      const results = await service.resolveBatch(['8.8.8.8', '8.8.8.8', '8.8.8.8']);
+      const { results } = await service.resolveBatch(['8.8.8.8', '8.8.8.8', '8.8.8.8']);
 
       expect(results).toHaveLength(1);
       expect(mockReverse).toHaveBeenCalledOnce();
