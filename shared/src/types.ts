@@ -373,6 +373,49 @@ export const WhoisResponseSchema = z.object({
 export type WhoisResponse = z.infer<typeof WhoisResponseSchema>;
 
 // ═════════════════════════════════════════════════════
+// Reverse DNS Lookup Types
+// ═════════════════════════════════════════════════════
+
+export const ReverseDnsResultSchema = z.object({
+  ip: z.string(),
+  hostnames: z.array(z.string()).nullable(),
+  primaryHostname: z.string().nullable(),
+  forwardConfirmed: z.boolean(),
+  forwardResolvedIps: z.array(z.string()).nullable(),
+  status: z.enum(['resolved', 'no_record', 'timeout', 'error']),
+  error: z.string().optional(),
+  responseTimeMs: z.number(),
+  cached: z.boolean(),
+});
+
+export type ReverseDnsResult = z.infer<typeof ReverseDnsResultSchema>;
+
+export const ReverseDnsSummarySchema = z.object({
+  total: z.number(),
+  resolved: z.number(),
+  noRecord: z.number(),
+  timedOut: z.number(),
+  errored: z.number(),
+  cached: z.number(),
+  processingTimeMs: z.number(),
+});
+
+export type ReverseDnsSummary = z.infer<typeof ReverseDnsSummarySchema>;
+
+export const ReverseDnsRequestSchema = z.object({
+  ips: z.array(z.string()).min(1).max(50000),
+});
+
+export type ReverseDnsRequest = z.infer<typeof ReverseDnsRequestSchema>;
+
+export const ReverseDnsResponseSchema = z.object({
+  results: z.array(ReverseDnsResultSchema),
+  summary: ReverseDnsSummarySchema,
+});
+
+export type ReverseDnsResponse = z.infer<typeof ReverseDnsResponseSchema>;
+
+// ═════════════════════════════════════════════════════
 // Validation Error Types
 // ═════════════════════════════════════════════════════
 
