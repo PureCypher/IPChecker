@@ -206,6 +206,14 @@ export const config = {
   // App metadata
   appName: getEnvString('PUBLIC_APP_NAME', 'IP Intelligence Correlator'),
   appVersion: '1.0.0',
+
+  // Reverse DNS
+  reverseDnsCacheTtlSeconds: getEnvNumber('REVERSE_DNS_CACHE_TTL_SECONDS', 14400), // 4 hours
+  reverseDnsConcurrency: getEnvNumber('REVERSE_DNS_CONCURRENCY', 50),
+  reverseDnsTimeoutMs: getEnvNumber('REVERSE_DNS_TIMEOUT_MS', 5000),
+  reverseDnsRateLimit: getEnvNumber('REVERSE_DNS_RATE_LIMIT', 10000),
+  reverseDnsMaxIps: getEnvNumber('REVERSE_DNS_MAX_IPS', 10000),
+  reverseDnsStreamTimeoutMs: getEnvNumber('REVERSE_DNS_STREAM_TIMEOUT_MS', 1800000), // 30 min
 } as const;
 
 export type Config = typeof config;
