@@ -12,6 +12,7 @@ import { adminRoutes } from './routes/admin.js';
 import { statsRoutes } from './routes/stats.js';
 import { streamingLookupRoutes } from './routes/streaming-lookup.js';
 import { whoisRoutes } from './routes/whois.js';
+import { reverseDnsRoutes } from './routes/reverse-dns.js';
 import { metricsRoutes } from './routes/metrics.js';
 import { metrics } from './utils/metrics.js';
 import { existsSync, readFileSync } from 'fs';
@@ -99,6 +100,7 @@ async function main() {
         { name: 'health', description: 'Health check endpoints' },
         { name: 'admin', description: 'Admin operations (requires API key)' },
         { name: 'whois', description: 'WHOIS lookup with LLM analysis' },
+        { name: 'reverseDns', description: 'Reverse DNS (PTR) resolution' },
       ],
       components: {
         securitySchemes: {
@@ -254,6 +256,9 @@ async function main() {
     cacheService: whoisCacheService,
     llmService: whoisLlmService,
   });
+
+  // Reverse DNS routes
+  await fastify.register(reverseDnsRoutes, { prefix: '/api/v1' });
 
   // Metrics endpoint (no auth, no prefix — exposed at /metrics)
   await fastify.register(metricsRoutes);
