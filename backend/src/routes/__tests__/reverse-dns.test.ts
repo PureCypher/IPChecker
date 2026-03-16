@@ -1,17 +1,29 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { ReverseDnsResult, ReverseDnsSummary } from '@ipintel/shared';
+
+// ── Shared mock service instance ─────────────────────────────────────────────
+// Created once; individual tests override methods via mockResolvedValue /
+// mockImplementation before each assertion.
+
+const mockServiceInstance = {
+  connect: vi.fn().mockResolvedValue(undefined),
+  disconnect: vi.fn().mockResolvedValue(undefined),
+  resolve: vi.fn(),
+  resolveBatch: vi.fn(),
+  resolveStream: vi.fn(),
+};
 
 // ── Module mocks ──────────────────────────────────────────────────────────────
 
 vi.mock('../../services/reverse-dns-service.js', () => {
-  const MockReverseDnsService = vi.fn().mockImplementation(() => ({
-    connect: vi.fn().mockResolvedValue(undefined),
-    disconnect: vi.fn().mockResolvedValue(undefined),
-    resolve: vi.fn(),
-    resolveBatch: vi.fn(),
-    resolveStream: vi.fn(),
-  }));
+  class MockReverseDnsService {
+    connect = mockServiceInstance.connect;
+    disconnect = mockServiceInstance.disconnect;
+    resolve = mockServiceInstance.resolve;
+    resolveBatch = mockServiceInstance.resolveBatch;
+    resolveStream = mockServiceInstance.resolveStream;
+  }
   return { ReverseDnsService: MockReverseDnsService };
 });
 
@@ -69,8 +81,8 @@ vi.mock('../../utils/ip-validation.js', () => ({
 function makeResult(ip: string, overrides: Partial<ReverseDnsResult> = {}): ReverseDnsResult {
   return {
     ip,
-    hostnames: [`host.${ip}.example.com`],
-    primaryHostname: `host.${ip}.example.com`,
+    hostnames: [`host.example.com`],
+    primaryHostname: `host.example.com`,
     forwardConfirmed: true,
     forwardResolvedIps: [ip],
     status: 'resolved',
@@ -80,37 +92,42 @@ function makeResult(ip: string, overrides: Partial<ReverseDnsResult> = {}): Reve
   };
 }
 
-function makeSummary(total: number): ReverseDnsSummary {
+function makeSummary(total: number, cachedCount = 0): ReverseDnsSummary {
   return {
     total,
     resolved: total,
     noRecord: 0,
     timedOut: 0,
     errored: 0,
-    cached: 0,
+    cached: cachedCount,
     processingTimeMs: 50,
   };
 }
 
+// ── App builder ───────────────────────────────────────────────────────────────
+
+let app: FastifyInstance;
+
 async function buildApp(): Promise<FastifyInstance> {
-  const app = Fastify({ logger: false });
-  // Dynamically import AFTER mocks are registered
   const { reverseDnsRoutes } = await import('../reverse-dns.js');
-  await app.register(reverseDnsRoutes, { prefix: '/api/v1' });
-  await app.ready();
-  return app;
+  const instance = Fastify({ logger: false });
+  await instance.register(reverseDnsRoutes, { prefix: '/api/v1' });
+  await instance.ready();
+  return instance;
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe('reverse DNS routes', () => {
-  let app: FastifyInstance;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    // Restore default connect/disconnect mocks
+    mockServiceInstance.connect.mockResolvedValue(undefined);
+    mockServiceInstance.disconnect.mockResolvedValue(undefined);
+  });
 
   afterEach(async () => {
     await app?.close();
-    vi.clearAllMocks();
-    // Reset module cache so each test gets a fresh service instance
-    vi.resetModules();
   });
 
   // ── POST /api/v1/reverse-dns ──────────────────────────────────────────────
@@ -131,15 +148,10 @@ describe('reverse DNS routes', () => {
     });
 
     it('should resolve a batch of valid IPs', async () => {
-      const { ReverseDnsService } = await import('../../services/reverse-dns-service.js');
-      const mockInstance = new (ReverseDnsService as any)();
-      mockInstance.resolveBatch.mockResolvedValue({
+      mockServiceInstance.resolveBatch.mockResolvedValue({
         results: [makeResult('8.8.8.8'), makeResult('1.1.1.1')],
         summary: makeSummary(2),
       });
-      // Point the constructor mock to return our instance
-      (ReverseDnsService as any).mockImplementation(() => mockInstance);
-
       app = await buildApp();
 
       const response = await app.inject({
@@ -158,26 +170,28 @@ describe('reverse DNS routes', () => {
     it('should return 413 when more than 100 IPs are submitted', async () => {
       app = await buildApp();
 
-      const ips = Array.from({ length: 101 }, (_, i) => `${Math.floor(i / 256) + 1}.${i % 256}.0.1`);
+      // 101 unique public IPs
+      const ips = Array.from({ length: 101 }, (_, i) => `${(i % 254) + 1}.0.0.1`);
+      // Make them truly unique by using different second octets
+      const uniqueIps = Array.from(
+        { length: 101 },
+        (_, i) => `${Math.floor(i / 100) + 1}.${i % 100}.0.1`
+      );
 
       const response = await app.inject({
         method: 'POST',
         url: '/api/v1/reverse-dns',
-        payload: { ips },
+        payload: { ips: uniqueIps },
       });
 
       expect(response.statusCode).toBe(413);
     });
 
     it('should filter out invalid IPs and return per-IP errors without rejecting the whole request', async () => {
-      const { ReverseDnsService } = await import('../../services/reverse-dns-service.js');
-      const mockInstance = new (ReverseDnsService as any)();
-      mockInstance.resolveBatch.mockResolvedValue({
+      mockServiceInstance.resolveBatch.mockResolvedValue({
         results: [makeResult('8.8.8.8')],
         summary: makeSummary(1),
       });
-      (ReverseDnsService as any).mockImplementation(() => mockInstance);
-
       app = await buildApp();
 
       const response = await app.inject({
@@ -219,14 +233,10 @@ describe('reverse DNS routes', () => {
     });
 
     it('should deduplicate IPs before resolving', async () => {
-      const { ReverseDnsService } = await import('../../services/reverse-dns-service.js');
-      const mockInstance = new (ReverseDnsService as any)();
-      mockInstance.resolveBatch.mockResolvedValue({
+      mockServiceInstance.resolveBatch.mockResolvedValue({
         results: [makeResult('8.8.8.8')],
         summary: makeSummary(1),
       });
-      (ReverseDnsService as any).mockImplementation(() => mockInstance);
-
       app = await buildApp();
 
       const response = await app.inject({
@@ -237,18 +247,14 @@ describe('reverse DNS routes', () => {
 
       expect(response.statusCode).toBe(200);
       // resolveBatch should have been called with only 1 unique IP
-      expect(mockInstance.resolveBatch).toHaveBeenCalledWith(['8.8.8.8']);
+      expect(mockServiceInstance.resolveBatch).toHaveBeenCalledWith(['8.8.8.8']);
     });
 
     it('should set X-Cache header to HIT when all results are cached', async () => {
-      const { ReverseDnsService } = await import('../../services/reverse-dns-service.js');
-      const mockInstance = new (ReverseDnsService as any)();
-      mockInstance.resolveBatch.mockResolvedValue({
+      mockServiceInstance.resolveBatch.mockResolvedValue({
         results: [makeResult('8.8.8.8', { cached: true })],
-        summary: { ...makeSummary(1), cached: 1 },
+        summary: makeSummary(1, 1),
       });
-      (ReverseDnsService as any).mockImplementation(() => mockInstance);
-
       app = await buildApp();
 
       const response = await app.inject({
@@ -262,14 +268,10 @@ describe('reverse DNS routes', () => {
     });
 
     it('should set X-Cache header to MISS when no results are cached', async () => {
-      const { ReverseDnsService } = await import('../../services/reverse-dns-service.js');
-      const mockInstance = new (ReverseDnsService as any)();
-      mockInstance.resolveBatch.mockResolvedValue({
+      mockServiceInstance.resolveBatch.mockResolvedValue({
         results: [makeResult('8.8.8.8', { cached: false })],
-        summary: { ...makeSummary(1), cached: 0 },
+        summary: makeSummary(1, 0),
       });
-      (ReverseDnsService as any).mockImplementation(() => mockInstance);
-
       app = await buildApp();
 
       const response = await app.inject({
@@ -283,14 +285,10 @@ describe('reverse DNS routes', () => {
     });
 
     it('should set X-Cache header to PARTIAL when some results are cached', async () => {
-      const { ReverseDnsService } = await import('../../services/reverse-dns-service.js');
-      const mockInstance = new (ReverseDnsService as any)();
-      mockInstance.resolveBatch.mockResolvedValue({
+      mockServiceInstance.resolveBatch.mockResolvedValue({
         results: [makeResult('8.8.8.8', { cached: true }), makeResult('1.1.1.1', { cached: false })],
-        summary: { ...makeSummary(2), cached: 1 },
+        summary: makeSummary(2, 1),
       });
-      (ReverseDnsService as any).mockImplementation(() => mockInstance);
-
       app = await buildApp();
 
       const response = await app.inject({
@@ -332,9 +330,7 @@ describe('reverse DNS routes', () => {
     });
 
     it('should stream SSE events for valid IPs', async () => {
-      const { ReverseDnsService } = await import('../../services/reverse-dns-service.js');
-      const mockInstance = new (ReverseDnsService as any)();
-      mockInstance.resolveStream.mockImplementation(
+      mockServiceInstance.resolveStream.mockImplementation(
         async (ips: string[], onResult: (r: ReverseDnsResult) => void) => {
           for (const ip of ips) {
             onResult(makeResult(ip));
@@ -342,8 +338,6 @@ describe('reverse DNS routes', () => {
           return makeSummary(ips.length);
         }
       );
-      (ReverseDnsService as any).mockImplementation(() => mockInstance);
-
       app = await buildApp();
 
       const response = await app.inject({
@@ -362,9 +356,7 @@ describe('reverse DNS routes', () => {
     });
 
     it('should include rejected IPs in the stream before dns_result events', async () => {
-      const { ReverseDnsService } = await import('../../services/reverse-dns-service.js');
-      const mockInstance = new (ReverseDnsService as any)();
-      mockInstance.resolveStream.mockImplementation(
+      mockServiceInstance.resolveStream.mockImplementation(
         async (ips: string[], onResult: (r: ReverseDnsResult) => void) => {
           for (const ip of ips) {
             onResult(makeResult(ip));
@@ -372,8 +364,6 @@ describe('reverse DNS routes', () => {
           return makeSummary(ips.length);
         }
       );
-      (ReverseDnsService as any).mockImplementation(() => mockInstance);
-
       app = await buildApp();
 
       const response = await app.inject({
@@ -390,10 +380,11 @@ describe('reverse DNS routes', () => {
     it('should return 413 when more than maxIps IPs are submitted', async () => {
       app = await buildApp();
 
-      // mock config has reverseDnsMaxIps: 10000, generate 10001
+      // mock config has reverseDnsMaxIps: 10000, generate 10001 unique IPs
       const ips = Array.from(
         { length: 10001 },
-        (_, i) => `${Math.floor(i / 65536) + 1}.${Math.floor((i % 65536) / 256)}.${i % 256}.1`
+        (_, i) =>
+          `${Math.floor(i / 65025) + 1}.${Math.floor((i % 65025) / 255) + 1}.${(i % 255) + 1}.1`
       );
 
       const response = await app.inject({
