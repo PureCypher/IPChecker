@@ -10,6 +10,7 @@ import { BulkLookup } from './components/BulkLookup';
 import { Dashboard } from './components/Dashboard';
 import { ComparisonView } from './components/ComparisonView';
 import { WhoisPanel } from './components/WhoisPanel';
+import { ReverseDnsPanel } from './components/ReverseDns/ReverseDnsPanel';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { KeyboardShortcutsHelp } from './components/KeyboardShortcutsHelp';
 import { useStreamingLookup } from './hooks/useStreamingLookup';
@@ -25,7 +26,7 @@ const queryClient = new QueryClient({
   },
 });
 
-type TabType = 'lookup' | 'bulk' | 'compare' | 'whois' | 'dashboard';
+type TabType = 'lookup' | 'bulk' | 'compare' | 'whois' | 'reverseDns' | 'dashboard';
 
 function AppContent() {
   const [activeTab, setActiveTab] = useState<TabType>('lookup');
@@ -124,6 +125,15 @@ function AppContent() {
       icon: (
         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9" />
+        </svg>
+      ),
+    },
+    {
+      id: 'reverseDns',
+      label: 'Reverse DNS',
+      icon: (
+        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
         </svg>
       ),
     },
@@ -228,6 +238,14 @@ function AppContent() {
           <div className="container mx-auto px-4 py-8">
             <div className="max-w-4xl mx-auto">
               <WhoisPanel />
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'reverseDns' && (
+          <div className="container mx-auto px-4 py-8">
+            <div className="max-w-6xl mx-auto">
+              <ReverseDnsPanel />
             </div>
           </div>
         )}
