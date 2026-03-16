@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useState, useCallback } from 'react';
 import type { ReverseDnsResult, ReverseDnsSummary } from '@ipintel/shared';
 import { useReverseDnsLookup } from '../../hooks/useReverseDnsLookup';
 import { ReverseDnsExport } from './ReverseDnsExport';
+import { CsvDropZone } from './CsvDropZone';
 
 const IP_LIMIT = 10_000;
 
@@ -249,6 +250,14 @@ export function ReverseDnsPanel() {
 
   const canResolve = uniqueIps.length > 0 && !isResolving && !isOverLimit;
 
+  const handleFileIpsExtracted = useCallback(
+    (ips: string[], _fileName: string, _count: number) => {
+      const ipText = ips.join('\n');
+      setInputText((prev) => (prev.trim().length > 0 ? `${prev}\n${ipText}` : ipText));
+    },
+    []
+  );
+
   return (
     <div className="space-y-6">
       {/* Page heading */}
@@ -258,6 +267,9 @@ export function ReverseDnsPanel() {
           Batch reverse DNS resolution with forward-confirmed reverse DNS (FCrDNS) validation.
         </p>
       </div>
+
+      {/* File upload */}
+      <CsvDropZone onIpsExtracted={handleFileIpsExtracted} disabled={isResolving} />
 
       {/* Input section */}
       <div className="bg-dark-surface border border-dark-border rounded-lg p-4 space-y-3">
