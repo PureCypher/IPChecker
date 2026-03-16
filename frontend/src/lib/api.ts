@@ -163,8 +163,22 @@ export class ApiClient {
     );
 
     if (!response.ok) {
-      const error = await response.json();
-      throw new ApiError(error.error, error.code, response.status, error);
+      let error: Record<string, unknown>;
+      try {
+        error = await response.json();
+      } catch {
+        throw new ApiError(
+          `Reverse DNS request failed (HTTP ${response.status})`,
+          'REQUEST_FAILED',
+          response.status
+        );
+      }
+      throw new ApiError(
+        (error.error as string) ?? 'Reverse DNS request failed',
+        (error.code as string) ?? 'UNKNOWN',
+        response.status,
+        error as ErrorResponse
+      );
     }
 
     return response.json();

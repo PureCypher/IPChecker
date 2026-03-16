@@ -126,22 +126,31 @@ export function useReverseDnsLookup(): UseReverseDnsLookupReturn {
             continue;
           }
 
-          switch (event.type) {
+          // The backend sends: data: {"event": "dns_start", ...fields}\n\n
+          // For dns_result, the result fields are spread directly into the event object.
+          // For dns_complete, the summary fields are spread directly into the event object.
+          const eventType = event.event as string;
+
+          switch (eventType) {
             case 'dns_start':
               setProgress({ completed: 0, total: Number(event.total ?? 0) });
               break;
 
             case 'dns_result': {
-              const result = event.result as ReverseDnsResult;
-              setResults((prev) => [...prev, result]);
+              // Result fields are spread into the event object — extract them
+              const { event: _evt, ...resultFields } = event;
+              setResults((prev) => [...prev, resultFields as unknown as ReverseDnsResult]);
               setProgress((prev) => ({ ...prev, completed: prev.completed + 1 }));
               break;
             }
 
-            case 'dns_complete':
-              setSummary(event.summary as ReverseDnsSummary);
+            case 'dns_complete': {
+              // Summary fields are spread into the event object
+              const { event: _evt2, ...summaryFields } = event;
+              setSummary(summaryFields as unknown as ReverseDnsSummary);
               setState('complete');
               break;
+            }
 
             case 'dns_error':
               setErrorMessage(typeof event.error === 'string' ? event.error : 'Streaming error');
