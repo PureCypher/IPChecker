@@ -13,8 +13,13 @@ import { statsRoutes } from './routes/stats.js';
 import { streamingLookupRoutes } from './routes/streaming-lookup.js';
 import { whoisRoutes } from './routes/whois.js';
 import { reverseDnsRoutes } from './routes/reverse-dns.js';
+import { geofenceRoutes } from './routes/geofence.js';
+import { TorPool } from './services/geofence/tor-pool.js';
+import { DirectFetcher } from './services/geofence/direct-fetcher.js';
+import { TorFetcher } from './services/geofence/tor-fetcher.js';
 import { metricsRoutes } from './routes/metrics.js';
 import { metrics } from './utils/metrics.js';
+import { logger } from './config/logger.js';
 import { existsSync, readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
@@ -259,6 +264,43 @@ async function main() {
 
   // Reverse DNS routes
   await fastify.register(reverseDnsRoutes, { prefix: '/api/v1' });
+
+  // Geofence URL check
+  const torPool = new TorPool(config.geofence.torPool);
+  await torPool.healthCheck();
+  // Periodic re-check; do not block startup.
+  const torHealthInterval = setInterval(() => {
+    torPool.healthCheck().catch((err) =>
+      logger.warn({ err }, 'TorPool health check failed')
+    );
+  }, config.geofence.healthCheckIntervalMs);
+  fastify.addHook('onClose', async () => clearInterval(torHealthInterval));
+
+  const directFetcher = new DirectFetcher({
+    fetchTimeoutMs: config.geofence.fetchTimeoutMs,
+    bodyMaxBytes: config.geofence.bodyMaxBytes,
+    maxRedirectHops: config.geofence.maxRedirectHops,
+  });
+  const buildTorFetcher = (code: string) => {
+    const target = torPool.getSocksTarget(code);
+    if (!target) {
+      throw new Error(`No Tor target configured for region ${code}`);
+    }
+    return new TorFetcher(code, target, {
+      fetchTimeoutMs: config.geofence.fetchTimeoutMs,
+      bodyMaxBytes: config.geofence.bodyMaxBytes,
+      maxRedirectHops: config.geofence.maxRedirectHops,
+    });
+  };
+
+  await fastify.register(geofenceRoutes, {
+    prefix: '/api/v1',
+    pool: torPool,
+    direct: directFetcher,
+    buildTorFetcher,
+    defaultRegions: config.geofence.defaultRegions,
+    overallTimeoutMs: config.geofence.overallTimeoutMs,
+  });
 
   // Metrics endpoint (no auth, no prefix — exposed at /metrics)
   await fastify.register(metricsRoutes);
