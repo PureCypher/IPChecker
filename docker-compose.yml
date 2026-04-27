@@ -232,6 +232,86 @@ services:
     networks:
       - ipintel
 
+  # ═════════════════════════════════════════════════════
+  # Tor Exit Node Pool (one daemon per country, parallel)
+  # Used by the Geofence URL Check feature.
+  # Each daemon is pinned to a single country via ExitNodes.
+  # ═════════════════════════════════════════════════════
+  tor-us:
+    image: dperson/torproxy:latest
+    environment:
+      EXITNODE: us
+      LOCATION: us
+      SOCKS_PORT: "9050"
+    healthcheck:
+      test: ["CMD-SHELL", "echo > /dev/tcp/127.0.0.1/9050"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+    networks: [ipintel]
+
+  tor-gb:
+    image: dperson/torproxy:latest
+    environment: { EXITNODE: gb, LOCATION: gb, SOCKS_PORT: "9050" }
+    healthcheck:
+      test: ["CMD-SHELL", "echo > /dev/tcp/127.0.0.1/9050"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+    networks: [ipintel]
+
+  tor-de:
+    image: dperson/torproxy:latest
+    environment: { EXITNODE: de, LOCATION: de, SOCKS_PORT: "9050" }
+    healthcheck:
+      test: ["CMD-SHELL", "echo > /dev/tcp/127.0.0.1/9050"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+    networks: [ipintel]
+
+  tor-fr:
+    image: dperson/torproxy:latest
+    environment: { EXITNODE: fr, LOCATION: fr, SOCKS_PORT: "9050" }
+    healthcheck:
+      test: ["CMD-SHELL", "echo > /dev/tcp/127.0.0.1/9050"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+    networks: [ipintel]
+
+  tor-nl:
+    image: dperson/torproxy:latest
+    environment: { EXITNODE: nl, LOCATION: nl, SOCKS_PORT: "9050" }
+    healthcheck:
+      test: ["CMD-SHELL", "echo > /dev/tcp/127.0.0.1/9050"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+    networks: [ipintel]
+
+  tor-jp:
+    image: dperson/torproxy:latest
+    environment: { EXITNODE: jp, LOCATION: jp, SOCKS_PORT: "9050" }
+    healthcheck:
+      test: ["CMD-SHELL", "echo > /dev/tcp/127.0.0.1/9050"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+    networks: [ipintel]
+
 volumes:
   redis-data:
   postgres-data:
