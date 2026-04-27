@@ -11,6 +11,7 @@ import { Dashboard } from './components/Dashboard';
 import { ComparisonView } from './components/ComparisonView';
 import { WhoisPanel } from './components/WhoisPanel';
 import { ReverseDnsPanel } from './components/ReverseDns/ReverseDnsPanel';
+import { GeofencePanel } from './components/Geofence/GeofencePanel';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { KeyboardShortcutsHelp } from './components/KeyboardShortcutsHelp';
 import { useStreamingLookup } from './hooks/useStreamingLookup';
@@ -26,7 +27,7 @@ const queryClient = new QueryClient({
   },
 });
 
-type TabType = 'lookup' | 'bulk' | 'compare' | 'whois' | 'reverseDns' | 'dashboard';
+type TabType = 'lookup' | 'bulk' | 'compare' | 'whois' | 'reverseDns' | 'geofence' | 'dashboard';
 
 function AppContent() {
   const [activeTab, setActiveTab] = useState<TabType>('lookup');
@@ -134,6 +135,15 @@ function AppContent() {
       icon: (
         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
+        </svg>
+      ),
+    },
+    {
+      id: 'geofence',
+      label: 'Geofence',
+      icon: (
+        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 2a10 10 0 100 20 10 10 0 000-20zm0 0v20m10-10H2" />
         </svg>
       ),
     },
@@ -246,6 +256,14 @@ function AppContent() {
           <div className="container mx-auto px-4 py-8">
             <div className="max-w-6xl mx-auto">
               <ReverseDnsPanel />
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'geofence' && (
+          <div className="container mx-auto px-4 py-8">
+            <div className="max-w-6xl mx-auto">
+              <GeofencePanel />
             </div>
           </div>
         )}
