@@ -431,3 +431,59 @@ export interface ValidationError {
   message: string;
   field?: string;
 }
+
+// ═════════════════════════════════════════════════════
+// Geofence URL Check Types
+// ═════════════════════════════════════════════════════
+
+export const GeofenceRegionSchema = z.object({
+  code: z.string().length(2),
+  name: z.string(),
+  healthy: z.boolean(),
+});
+export type GeofenceRegion = z.infer<typeof GeofenceRegionSchema>;
+
+export const GeofenceRequestSchema = z.object({
+  url: z.string().url().max(2048),
+  regions: z.array(z.string().length(2)).max(20).optional(),
+});
+export type GeofenceRequest = z.infer<typeof GeofenceRequestSchema>;
+
+export const GeofenceRedirectHopSchema = z.object({
+  status: z.number(),
+  url: z.string(),
+  location: z.string().optional(),
+});
+export type GeofenceRedirectHop = z.infer<typeof GeofenceRedirectHopSchema>;
+
+export const GeofenceFetchResultSchema = z.object({
+  region: z.string(),
+  ok: z.boolean(),
+  status: z.number().nullable(),
+  finalUrl: z.string().nullable(),
+  redirectChain: z.array(GeofenceRedirectHopSchema),
+  headers: z.record(z.string()).nullable(),
+  bodyHash: z.string().nullable(),
+  bodySnippet: z.string().nullable(),
+  bodyTruncated: z.boolean(),
+  ttfbMs: z.number().nullable(),
+  torBlockHeuristic: z.boolean(),
+  error: z.string().nullable(),
+});
+export type GeofenceFetchResult = z.infer<typeof GeofenceFetchResultSchema>;
+
+export const GeofenceDivergenceSignalSchema = z.enum([
+  'redirect',
+  'status',
+  'content-hash',
+  'block-page',
+]);
+export type GeofenceDivergenceSignal = z.infer<typeof GeofenceDivergenceSignalSchema>;
+
+export const GeofenceVerdictSchema = z.object({
+  verdict: z.enum(['geofenced', 'not_geofenced', 'inconclusive']),
+  reason: z.string(),
+  divergencePerRegion: z.record(z.array(GeofenceDivergenceSignalSchema)),
+  torBlockedRegions: z.array(z.string()),
+});
+export type GeofenceVerdict = z.infer<typeof GeofenceVerdictSchema>;
