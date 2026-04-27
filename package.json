@@ -31,6 +31,7 @@
   },
   "devDependencies": {
     "@types/node": "^20.11.5",
+    "@types/whois-json": "^2.0.4",
     "concurrently": "^8.2.2",
     "eslint": "^8.57.1",
     "tsc-alias": "^1.8.16",

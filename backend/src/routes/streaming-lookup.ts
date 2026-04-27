@@ -100,11 +100,33 @@ export async function streamingLookupRoutes(
         if (!forceRefresh) {
           const cached = await ipLookupService.getCached(ip);
           if (cached) {
-            sendEvent({
-              event: 'lookup_complete',
-              data: cached,
-              cached: true,
-            });
+            // If LLM analysis is requested but missing from cache, add it
+            if (includeLLMAnalysis && ipLookupService.isLlmEnabled() && !cached.metadata?.llmAnalysis) {
+              sendEvent({
+                event: 'llm_start',
+              });
+              try {
+                const withLlm = await ipLookupService.lookup(ip, false, true);
+                sendEvent({
+                  event: 'lookup_complete',
+                  data: withLlm,
+                  cached: true,
+                });
+              } catch {
+                // LLM failed, send cached result without it
+                sendEvent({
+                  event: 'lookup_complete',
+                  data: cached,
+                  cached: true,
+                });
+              }
+            } else {
+              sendEvent({
+                event: 'lookup_complete',
+                data: cached,
+                cached: true,
+              });
+            }
             raw.end();
             return reply.hijack();
           }

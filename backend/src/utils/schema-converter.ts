@@ -345,8 +345,17 @@ export const SystemHealthJsonSchema = {
           },
           required: ['available', 'healthy'],
         },
+        llm: {
+          type: 'object',
+          properties: {
+            status: { type: 'string', enum: ['up', 'down'] },
+            model: { type: 'string' },
+            latencyMs: { type: 'number' },
+          },
+          required: ['status'],
+        },
       },
-      required: ['redis', 'postgres', 'providers'],
+      required: ['redis', 'postgres', 'providers', 'llm'],
     },
   },
   required: ['status', 'version', 'uptime', 'timestamp', 'services'],

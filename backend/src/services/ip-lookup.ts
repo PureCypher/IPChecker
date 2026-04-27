@@ -182,13 +182,18 @@ export class IpLookupService {
     try {
       const analysis = await this.llmAnalysis.analyzeIP(record);
       if (analysis) {
-        return {
+        const enriched = {
           ...record,
           metadata: {
             ...record.metadata,
             llmAnalysis: analysis as unknown as LLMAnalysis,
           },
         };
+        // Persist the enriched record back to cache so subsequent hits include LLM data
+        this.cache.set(record.ip, enriched).catch((err) => {
+          logger.warn({ err, ip: record.ip }, 'Failed to update cache with LLM analysis');
+        });
+        return enriched;
       }
     } catch (error) {
       logger.warn({ error, ip: record.ip }, 'LLM analysis failed, continuing without');
