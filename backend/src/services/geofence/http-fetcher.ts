@@ -1,88 +1,18 @@
 import { createHash } from 'node:crypto';
-import { promises as dns } from 'node:dns';
-import type { FetchResult, RedirectHop, RegionFetcher } from './types.js';
+import type { FetchResult, RedirectHop } from './types.js';
 import { detectTorBlock } from './tor-block-heuristic.js';
 
-export interface DirectFetcherConfig {
-  fetchTimeoutMs: number;
-  bodyMaxBytes: number;
-  maxRedirectHops: number;
-  /** Override for unit tests; production uses node:dns. */
-  dnsResolver?: (host: string) => Promise<string[]>;
-}
-
-const PRIVATE_IPV4_RANGES: Array<[number, number]> = [
-  [ipToInt('10.0.0.0'),       ipToInt('10.255.255.255')],
-  [ipToInt('172.16.0.0'),     ipToInt('172.31.255.255')],
-  [ipToInt('192.168.0.0'),    ipToInt('192.168.255.255')],
-  [ipToInt('127.0.0.0'),      ipToInt('127.255.255.255')],
-  [ipToInt('169.254.0.0'),    ipToInt('169.254.255.255')],
-  [ipToInt('0.0.0.0'),        ipToInt('0.255.255.255')],
-  [ipToInt('224.0.0.0'),      ipToInt('239.255.255.255')], // multicast
-  [ipToInt('100.64.0.0'),     ipToInt('100.127.255.255')], // CGNAT
-];
-
-function ipToInt(ip: string): number {
-  return ip.split('.').reduce((acc, octet) => (acc << 8) + Number(octet), 0) >>> 0;
-}
-
-function isPrivateIPv4(ip: string): boolean {
-  if (!/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(ip)) return false;
-  const n = ipToInt(ip);
-  return PRIVATE_IPV4_RANGES.some(([a, b]) => n >= a && n <= b);
-}
-
-function isPrivateIPv6(ip: string): boolean {
-  const lower = ip.toLowerCase();
-  return (
-    lower === '::1' ||
-    lower.startsWith('fc') ||
-    lower.startsWith('fd') ||
-    lower.startsWith('fe80') ||
-    lower.startsWith('::ffff:') // IPv4-mapped — defer to caller
-  );
-}
-
-export class DirectFetcher implements RegionFetcher {
-  readonly region = 'direct';
-  constructor(private readonly cfg: DirectFetcherConfig) {}
-
-  async fetch(url: string, signal: AbortSignal): Promise<FetchResult> {
-    const start = Date.now();
-    let parsed: URL;
-    try {
-      parsed = new URL(url);
-    } catch {
-      return errorResult(this.region, 'Invalid URL', start);
-    }
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return errorResult(this.region, `Unsupported scheme ${parsed.protocol}`, start);
-    }
-
-    // SSRF guard — resolve and reject private/loopback/link-local.
-    try {
-      const addrs = await (this.cfg.dnsResolver?.(parsed.hostname) ?? defaultResolver(parsed.hostname));
-      if (addrs.length === 0) return errorResult(this.region, 'DNS returned no addresses', start);
-      for (const addr of addrs) {
-        if (isPrivateIPv4(addr) || isPrivateIPv6(addr)) {
-          return errorResult(this.region, `Refusing to connect to private address ${addr}`, start);
-        }
-      }
-    } catch (err) {
-      return errorResult(this.region, `DNS resolution failed: ${(err as Error).message}`, start);
-    }
-
-    return performFetch(url, signal, this.cfg, this.region, undefined, start);
-  }
-}
-
-async function defaultResolver(host: string): Promise<string[]> {
-  const [v4, v6] = await Promise.all([
-    dns.resolve4(host).catch(() => []),
-    dns.resolve6(host).catch(() => []),
-  ]);
-  return [...v4, ...v6];
-}
+/**
+ * HTTP fetch with redirect-chain capture, body cap, hashing, and Tor-block
+ * heuristic detection. Used by TorFetcher (with a SOCKS-tunneling undici
+ * Agent passed in `agent`).
+ *
+ * Note: there is intentionally no server-direct fetcher path here — emitting
+ * from the cluster's egress IP would leak infrastructure to whatever URL
+ * the user checks, and the consensus-based analyzer no longer needs a
+ * baseline. If a direct fetcher is ever reintroduced it MUST include an
+ * SSRF guard before reaching this function.
+ */
 
 export async function performFetch(
   url: string,
@@ -97,7 +27,7 @@ export async function performFetch(
 
   for (let hop = 0; hop <= cfg.maxRedirectHops; hop++) {
     const controller = new AbortController();
-    const onAbort = () => controller.abort();
+    const onAbort = (): void => controller.abort();
     signal.addEventListener('abort', onAbort, { once: true });
     const timer = setTimeout(() => controller.abort(), cfg.fetchTimeoutMs);
 

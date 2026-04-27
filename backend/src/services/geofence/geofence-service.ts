@@ -12,52 +12,38 @@ export type GeofenceEvent =
 export type EventHandler = (type: GeofenceEvent['type'], data: GeofenceEvent['data']) => void;
 
 export interface GeofenceServiceConfig {
-  direct: RegionFetcher;
   regions: RegionFetcher[];
   overallTimeoutMs: number;
 }
 
+/**
+ * Orchestrates a geofence check across N Tor-egressed regions.
+ *
+ * No server-direct fetch is performed: emitting from the cluster's
+ * own egress IP would leak infrastructure to whatever URL the user
+ * checks. Verdict is consensus-based across the Tor regions.
+ */
 export class GeofenceService {
   constructor(private readonly cfg: GeofenceServiceConfig) {}
 
   async run(url: string, onEvent: EventHandler): Promise<void> {
-    const allFetchers = [this.cfg.direct, ...this.cfg.regions];
-    onEvent('started', { url, regions: allFetchers.map((f) => f.region) });
+    onEvent('started', { url, regions: this.cfg.regions.map((f) => f.region) });
 
     const controller = new AbortController();
     const overallTimer = setTimeout(() => controller.abort(), this.cfg.overallTimeoutMs);
 
     const results: FetchResult[] = [];
-    let baseline: FetchResult | null = null;
 
     try {
       await Promise.all(
-        allFetchers.map(async (f) => {
+        this.cfg.regions.map(async (f) => {
           const result = await f.fetch(url, controller.signal);
           results.push(result);
-          if (f.region === this.cfg.direct.region) {
-            baseline = result;
-          }
           onEvent('result', result);
         })
       );
 
-      const baselineResult: FetchResult = baseline ?? {
-        region: this.cfg.direct.region,
-        ok: false,
-        status: null,
-        finalUrl: null,
-        redirectChain: [],
-        headers: null,
-        bodyHash: null,
-        bodySnippet: null,
-        bodyTruncated: false,
-        ttfbMs: null,
-        torBlockHeuristic: false,
-        error: 'baseline missing',
-      };
-      const regionResults = results.filter((r) => r.region !== this.cfg.direct.region);
-      const verdict = analyzeGeofence(baselineResult, regionResults);
+      const verdict = analyzeGeofence(results);
       onEvent('verdict', verdict);
       onEvent('done', {});
     } catch (err) {

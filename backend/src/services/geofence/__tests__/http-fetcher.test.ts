@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { DirectFetcher } from '../direct-fetcher.js';
+import { performFetch } from '../http-fetcher.js';
 
 const baseConfig = {
   fetchTimeoutMs: 5_000,
@@ -7,7 +7,13 @@ const baseConfig = {
   maxRedirectHops: 10,
 };
 
-describe('DirectFetcher', () => {
+const noopAgent = undefined;
+
+function call(url: string, cfg = baseConfig) {
+  return performFetch(url, new AbortController().signal, cfg, 'us', noopAgent, Date.now());
+}
+
+describe('performFetch', () => {
   let realFetch: typeof globalThis.fetch;
 
   beforeEach(() => {
@@ -16,20 +22,6 @@ describe('DirectFetcher', () => {
   afterEach(() => {
     globalThis.fetch = realFetch;
     vi.restoreAllMocks();
-  });
-
-  it('rejects non-http(s) schemes', async () => {
-    const f = new DirectFetcher(baseConfig);
-    const result = await f.fetch('file:///etc/passwd', new AbortController().signal);
-    expect(result.ok).toBe(false);
-    expect(result.error).toMatch(/scheme/i);
-  });
-
-  it('rejects URLs whose host resolves to RFC1918', async () => {
-    const f = new DirectFetcher({ ...baseConfig, dnsResolver: async () => ['10.0.0.5'] });
-    const result = await f.fetch('http://internal.example/', new AbortController().signal);
-    expect(result.ok).toBe(false);
-    expect(result.error).toMatch(/private/i);
   });
 
   it('captures redirect chain and final URL', async () => {
@@ -41,8 +33,7 @@ describe('DirectFetcher', () => {
     let i = 0;
     globalThis.fetch = vi.fn(async () => responses[i++]) as unknown as typeof fetch;
 
-    const f = new DirectFetcher({ ...baseConfig, dnsResolver: async () => ['93.184.216.34'] });
-    const result = await f.fetch('https://example.com/a', new AbortController().signal);
+    const result = await call('https://example.com/a');
     expect(result.ok).toBe(true);
     expect(result.status).toBe(200);
     expect(result.finalUrl).toBe('https://example.com/c');
@@ -60,12 +51,7 @@ describe('DirectFetcher', () => {
       new Response(null, { status: 302, headers: { location: `https://example.com/${++i}` } })
     ) as unknown as typeof fetch;
 
-    const f = new DirectFetcher({
-      ...baseConfig,
-      maxRedirectHops: 3,
-      dnsResolver: async () => ['93.184.216.34'],
-    });
-    const result = await f.fetch('https://example.com/0', new AbortController().signal);
+    const result = await call('https://example.com/0', { ...baseConfig, maxRedirectHops: 3 });
     expect(result.ok).toBe(false);
     expect(result.error).toMatch(/redirect/i);
   });
@@ -73,13 +59,15 @@ describe('DirectFetcher', () => {
   it('truncates the response body and sets bodyTruncated', async () => {
     const big = 'a'.repeat(70_000);
     globalThis.fetch = vi.fn(async () => new Response(big, { status: 200 })) as unknown as typeof fetch;
-    const f = new DirectFetcher({
-      ...baseConfig,
-      bodyMaxBytes: 10,
-      dnsResolver: async () => ['93.184.216.34'],
-    });
-    const result = await f.fetch('https://example.com/', new AbortController().signal);
+    const result = await call('https://example.com/', { ...baseConfig, bodyMaxBytes: 10 });
     expect(result.ok).toBe(true);
     expect(result.bodyTruncated).toBe(true);
+  });
+
+  it('returns an error result when fetch throws', async () => {
+    globalThis.fetch = vi.fn(async () => { throw new Error('network down'); }) as unknown as typeof fetch;
+    const result = await call('https://example.com/');
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/network down/);
   });
 });

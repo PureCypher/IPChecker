@@ -8,7 +8,6 @@ import { logger } from '../config/logger.js';
 
 export interface GeofenceRouteOptions {
   pool: TorPool;
-  direct: RegionFetcher;
   buildTorFetcher: (code: string) => RegionFetcher;
   defaultRegions: string[];
   overallTimeoutMs: number;
@@ -18,7 +17,7 @@ export async function geofenceRoutes(
   fastify: FastifyInstance,
   options: GeofenceRouteOptions
 ): Promise<void> {
-  const { pool, direct, buildTorFetcher, defaultRegions, overallTimeoutMs } = options;
+  const { pool, buildTorFetcher, defaultRegions, overallTimeoutMs } = options;
 
   fastify.addHook('preHandler', apiKeyAuth);
 
@@ -94,7 +93,6 @@ export async function geofenceRoutes(
 
       try {
         const service = new GeofenceService({
-          direct,
           regions: torFetchers,
           overallTimeoutMs,
         });

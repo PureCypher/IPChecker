@@ -20,96 +20,104 @@ function fr(overrides: Partial<FetchResult>): FetchResult {
   };
 }
 
-describe('analyzeGeofence', () => {
-  it('returns not_geofenced when all regions match the baseline', () => {
-    const v = analyzeGeofence(
-      fr({ region: 'direct' }),
-      [fr({ region: 'us' }), fr({ region: 'gb' })]
-    );
+describe('analyzeGeofence (consensus-based)', () => {
+  it('returns not_geofenced when all eligible regions agree', () => {
+    const v = analyzeGeofence([fr({ region: 'us' }), fr({ region: 'gb' }), fr({ region: 'de' })]);
     expect(v.verdict).toBe('not_geofenced');
-    expect(v.divergencePerRegion).toEqual({ us: [], gb: [] });
+    expect(v.divergencePerRegion).toEqual({ us: [], gb: [], de: [] });
   });
 
-  it('flags geofenced when a region has a different final-URL host', () => {
-    const v = analyzeGeofence(
-      fr({ region: 'direct' }),
-      [
-        fr({ region: 'us' }),
-        fr({ region: 'de', finalUrl: 'https://blocked.example.de/' }),
-      ]
-    );
+  it('flags geofenced when one region has a different final-URL host', () => {
+    const v = analyzeGeofence([
+      fr({ region: 'us' }),
+      fr({ region: 'gb' }),
+      fr({ region: 'de', finalUrl: 'https://blocked.example.de/' }),
+    ]);
     expect(v.verdict).toBe('geofenced');
     expect(v.divergencePerRegion.de).toContain('redirect');
+    expect(v.divergencePerRegion.us).toEqual([]);
   });
 
   it('flags geofenced on status divergence', () => {
-    const v = analyzeGeofence(
-      fr({ region: 'direct' }),
-      [fr({ region: 'us', status: 451 })]
-    );
+    const v = analyzeGeofence([
+      fr({ region: 'us', status: 451 }),
+      fr({ region: 'gb' }),
+      fr({ region: 'de' }),
+    ]);
     expect(v.verdict).toBe('geofenced');
     expect(v.divergencePerRegion.us).toContain('status');
   });
 
-  it('flags geofenced on body-hash divergence (non-Tor-blocked)', () => {
-    const v = analyzeGeofence(
-      fr({ region: 'direct' }),
-      [fr({ region: 'us', bodyHash: 'h-different' })]
-    );
+  it('flags geofenced on body-hash divergence', () => {
+    const v = analyzeGeofence([
+      fr({ region: 'us' }),
+      fr({ region: 'gb' }),
+      fr({ region: 'de', bodyHash: 'h-different' }),
+    ]);
     expect(v.verdict).toBe('geofenced');
-    expect(v.divergencePerRegion.us).toContain('content-hash');
+    expect(v.divergencePerRegion.de).toContain('content-hash');
   });
 
-  it('flags geofenced when block-page text is detected', () => {
-    const v = analyzeGeofence(
-      fr({ region: 'direct' }),
-      [fr({
-        region: 'us',
+  it('flags geofenced when block-page text is detected on a region', () => {
+    const v = analyzeGeofence([
+      fr({ region: 'us' }),
+      fr({ region: 'gb' }),
+      fr({
+        region: 'de',
         bodySnippet: 'This service is not available in your region',
-        bodyHash: 'h-base',
-      })]
-    );
+        bodyHash: 'h-different',
+      }),
+    ]);
     expect(v.verdict).toBe('geofenced');
-    expect(v.divergencePerRegion.us).toContain('block-page');
+    expect(v.divergencePerRegion.de).toContain('block-page');
   });
 
   it('excludes Tor-blocked regions from the verdict', () => {
-    const v = analyzeGeofence(
-      fr({ region: 'direct' }),
-      [
-        fr({ region: 'us' }),
-        fr({ region: 'gb', status: 403, torBlockHeuristic: true, bodyHash: 'h-cf' }),
-      ]
-    );
+    const v = analyzeGeofence([
+      fr({ region: 'us' }),
+      fr({ region: 'gb' }),
+      fr({ region: 'de', status: 403, torBlockHeuristic: true, bodyHash: 'h-cf' }),
+    ]);
     expect(v.verdict).toBe('not_geofenced');
-    expect(v.torBlockedRegions).toContain('gb');
+    expect(v.torBlockedRegions).toContain('de');
+    expect(v.divergencePerRegion.de).toEqual([]);
   });
 
-  it('returns inconclusive when all non-baseline regions are Tor-blocked', () => {
-    const v = analyzeGeofence(
-      fr({ region: 'direct' }),
-      [
-        fr({ region: 'us', torBlockHeuristic: true }),
-        fr({ region: 'gb', torBlockHeuristic: true }),
-      ]
-    );
+  it('returns inconclusive when all regions are Tor-blocked', () => {
+    const v = analyzeGeofence([
+      fr({ region: 'us', torBlockHeuristic: true }),
+      fr({ region: 'gb', torBlockHeuristic: true }),
+    ]);
     expect(v.verdict).toBe('inconclusive');
+    expect(v.reason).toMatch(/tor.block/i);
   });
 
   it('returns inconclusive when no regions were fetched', () => {
-    const v = analyzeGeofence(fr({ region: 'direct' }), []);
+    const v = analyzeGeofence([]);
     expect(v.verdict).toBe('inconclusive');
   });
 
-  it('treats fetch errors as inconclusive evidence (not divergent)', () => {
-    const v = analyzeGeofence(
-      fr({ region: 'direct' }),
-      [
-        fr({ region: 'us' }),
-        fr({ region: 'gb', ok: false, status: null, finalUrl: null, bodyHash: null, error: 'timeout' }),
-      ]
-    );
-    expect(v.verdict).toBe('not_geofenced');
-    expect(v.divergencePerRegion.gb).toEqual([]);
+  it('returns inconclusive when fewer than two eligible regions remain', () => {
+    const v = analyzeGeofence([
+      fr({ region: 'us' }),
+      fr({ region: 'gb', ok: false, status: null, finalUrl: null, bodyHash: null, error: 'timeout' }),
+    ]);
+    expect(v.verdict).toBe('inconclusive');
+    expect(v.reason).toMatch(/consensus/i);
+  });
+
+  it('uses majority as the implicit baseline (4 vs 2)', () => {
+    const v = analyzeGeofence([
+      fr({ region: 'us' }),
+      fr({ region: 'gb' }),
+      fr({ region: 'de' }),
+      fr({ region: 'fr' }),
+      fr({ region: 'nl', bodyHash: 'h-other' }),
+      fr({ region: 'jp', bodyHash: 'h-other' }),
+    ]);
+    expect(v.verdict).toBe('geofenced');
+    expect(v.divergencePerRegion.nl).toContain('content-hash');
+    expect(v.divergencePerRegion.jp).toContain('content-hash');
+    expect(v.divergencePerRegion.us).toEqual([]);
   });
 });

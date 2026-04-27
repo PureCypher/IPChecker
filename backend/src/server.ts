@@ -15,7 +15,6 @@ import { whoisRoutes } from './routes/whois.js';
 import { reverseDnsRoutes } from './routes/reverse-dns.js';
 import { geofenceRoutes } from './routes/geofence.js';
 import { TorPool } from './services/geofence/tor-pool.js';
-import { DirectFetcher } from './services/geofence/direct-fetcher.js';
 import { TorFetcher } from './services/geofence/tor-fetcher.js';
 import { metricsRoutes } from './routes/metrics.js';
 import { metrics } from './utils/metrics.js';
@@ -276,11 +275,6 @@ async function main() {
   }, config.geofence.healthCheckIntervalMs);
   fastify.addHook('onClose', async () => clearInterval(torHealthInterval));
 
-  const directFetcher = new DirectFetcher({
-    fetchTimeoutMs: config.geofence.fetchTimeoutMs,
-    bodyMaxBytes: config.geofence.bodyMaxBytes,
-    maxRedirectHops: config.geofence.maxRedirectHops,
-  });
   const buildTorFetcher = (code: string) => {
     const target = torPool.getSocksTarget(code);
     if (!target) {
@@ -296,7 +290,6 @@ async function main() {
   await fastify.register(geofenceRoutes, {
     prefix: '/api/v1',
     pool: torPool,
-    direct: directFetcher,
     buildTorFetcher,
     defaultRegions: config.geofence.defaultRegions,
     overallTimeoutMs: config.geofence.overallTimeoutMs,

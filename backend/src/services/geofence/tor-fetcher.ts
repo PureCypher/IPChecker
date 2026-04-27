@@ -1,7 +1,7 @@
 import { Agent } from 'undici';
 import { SocksClient } from 'socks';
 import { connect as tlsConnect } from 'node:tls';
-import { performFetch } from './direct-fetcher.js';
+import { performFetch } from './http-fetcher.js';
 import type { FetchResult, RegionFetcher, SocksTarget } from './types.js';
 
 export interface TorFetcherConfig {
