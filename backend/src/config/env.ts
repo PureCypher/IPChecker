@@ -214,6 +214,29 @@ export const config = {
   reverseDnsRateLimit: getEnvNumber('REVERSE_DNS_RATE_LIMIT', 10000),
   reverseDnsMaxIps: getEnvNumber('REVERSE_DNS_MAX_IPS', 10000),
   reverseDnsStreamTimeoutMs: getEnvNumber('REVERSE_DNS_STREAM_TIMEOUT_MS', 1800000), // 30 min
+
+  // Geofence URL Check
+  geofence: {
+    defaultRegions: getEnvString('GEOFENCE_DEFAULT_REGIONS', 'us,gb,de,fr,nl,jp')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter((s) => /^[a-z]{2}$/.test(s)),
+    // Tor pool: countryCode -> { host, port }. Defaults match docker-compose service names.
+    torPool: {
+      us: { host: getEnvString('GEOFENCE_TOR_US_HOST', 'tor-us'), port: getEnvNumber('GEOFENCE_TOR_US_PORT', 9050) },
+      gb: { host: getEnvString('GEOFENCE_TOR_GB_HOST', 'tor-gb'), port: getEnvNumber('GEOFENCE_TOR_GB_PORT', 9050) },
+      de: { host: getEnvString('GEOFENCE_TOR_DE_HOST', 'tor-de'), port: getEnvNumber('GEOFENCE_TOR_DE_PORT', 9050) },
+      fr: { host: getEnvString('GEOFENCE_TOR_FR_HOST', 'tor-fr'), port: getEnvNumber('GEOFENCE_TOR_FR_PORT', 9050) },
+      nl: { host: getEnvString('GEOFENCE_TOR_NL_HOST', 'tor-nl'), port: getEnvNumber('GEOFENCE_TOR_NL_PORT', 9050) },
+      jp: { host: getEnvString('GEOFENCE_TOR_JP_HOST', 'tor-jp'), port: getEnvNumber('GEOFENCE_TOR_JP_PORT', 9050) },
+    } as Record<string, { host: string; port: number }>,
+    fetchTimeoutMs: getEnvNumber('GEOFENCE_FETCH_TIMEOUT_MS', 20_000),
+    overallTimeoutMs: getEnvNumber('GEOFENCE_OVERALL_TIMEOUT_MS', 25_000),
+    bodyMaxBytes: getEnvNumber('GEOFENCE_BODY_MAX_BYTES', 65_536),
+    maxRedirectHops: getEnvNumber('GEOFENCE_MAX_REDIRECT_HOPS', 10),
+    rateLimitPerMinute: getEnvNumber('GEOFENCE_RATE_LIMIT_PER_MINUTE', 10),
+    healthCheckIntervalMs: getEnvNumber('GEOFENCE_HEALTH_INTERVAL_MS', 5 * 60_000),
+  },
 } as const;
 
 export type Config = typeof config;
