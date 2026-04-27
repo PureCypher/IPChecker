@@ -141,7 +141,7 @@ export async function performFetch(
     let total = 0;
     let truncated = false;
     if (reader) {
-      while (true) {
+      for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
         if (!value) continue;
