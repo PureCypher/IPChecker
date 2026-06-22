@@ -21,4 +21,8 @@ describe('stripSensitiveQuery', () => {
   it('removes common secret param aliases', () => {
     expect(stripSensitiveQuery('/x?token=abc&apikey=def&key=ghi&keep=1')).toBe('/x?keep=1');
   });
+
+  it('strips sensitive params case-insensitively', () => {
+    expect(stripSensitiveQuery('/x?API_KEY=s&Token=t&keep=1')).toBe('/x?keep=1');
+  });
 });

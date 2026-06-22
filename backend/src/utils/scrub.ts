@@ -15,8 +15,11 @@ export function stripSensitiveQuery(url: string): string {
 
   const path = url.slice(0, qIndex);
   const params = new URLSearchParams(url.slice(qIndex + 1));
-  for (const name of SENSITIVE_QUERY_PARAMS) {
-    params.delete(name);
+  // Match case-insensitively: clients may send API_KEY, Token, etc.
+  for (const name of [...params.keys()]) {
+    if (SENSITIVE_QUERY_PARAMS.includes(name.toLowerCase())) {
+      params.delete(name);
+    }
   }
 
   const rest = params.toString();
