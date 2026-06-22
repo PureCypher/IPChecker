@@ -142,6 +142,8 @@ Each phase is independently shippable, TDD'd, and ends green. Issue numbers (`#n
 - `#49` Validate the whole config object with a Zod schema at startup; reject invalid numeric/boolean env with a fatal error. (`backend/src/utils/helpers.ts:124-152`, `env.ts`)
 - `#4` ProxyCheck uses `this.config.baseUrl`. (`backend/src/providers/proxycheck.ts:16,35`)
 - `#41` Centralized `ApiError` handling in the frontend `apiClient` (health/stats throw rich errors with status/code/server-detail). (`frontend/src/lib/api.ts:77-207`)
+- `#50` **(found in P0 final review)** Raw `request.url` (with `?api_key=`) feeds the Prometheus `path` label on unmatched routes and is served by the **unauthenticated** `/metrics` endpoint — same credential-leak class as `#46`, different sink. Fix: `request.routeOptions?.url ?? stripSensitiveQuery(request.url)` for the label (also reduces label cardinality) **and** require auth on `/metrics`. (`backend/src/server.ts:164`, `backend/src/routes/metrics.ts`, `backend/src/utils/metrics.ts`)
+- `#51` **(found in P0 final review)** Sentry's `requestDataIntegration` can attach the raw request URL+query to events independent of the scrubbed `captureException` context. Fix: add a `beforeSend` that runs `event.request.url`/`query_string` through `stripSensitiveQuery` (or disable `requestDataIntegration`), fully meeting the `#46` "no key in Sentry payloads" criterion. (`backend/src/config/sentry.ts`)
 
 **Acceptance:** rate-limit counter is consistent across replicas (integration test against shared Redis); invalid env fails startup with a clear message; a credentialed CORS config with no origin fails fast.
 
