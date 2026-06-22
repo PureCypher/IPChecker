@@ -1,5 +1,6 @@
 import pino from 'pino';
 import { config } from './env.js';
+import { stripSensitiveQuery } from '../utils/scrub.js';
 
 /**
  * Pino logger configuration
@@ -21,7 +22,7 @@ export const logger = pino({
   serializers: {
     req: (req) => ({
       method: req.method,
-      url: req.url,
+      url: stripSensitiveQuery(req.url),
       headers: {
         host: req.headers.host,
         'user-agent': req.headers['user-agent'],

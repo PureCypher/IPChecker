@@ -19,6 +19,8 @@ import { TorFetcher } from './services/geofence/tor-fetcher.js';
 import { metricsRoutes } from './routes/metrics.js';
 import { metrics } from './utils/metrics.js';
 import { logger } from './config/logger.js';
+import { stripSensitiveQuery } from './utils/scrub.js';
+import type { FastifyBaseLogger } from 'fastify';
 import { existsSync, readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
@@ -37,7 +39,7 @@ async function main() {
 
   // Initialize Fastify
   const fastify = Fastify({
-    logger: true,
+    logger: logger as unknown as FastifyBaseLogger,
     requestIdLogLabel: 'reqId',
     disableRequestLogging: false,
     trustProxy: true,
@@ -191,11 +193,11 @@ async function main() {
     // Attach request context as a Sentry breadcrumb
     addBreadcrumb({
       category: 'http',
-      message: `${request.method} ${request.url}`,
+      message: `${request.method} ${stripSensitiveQuery(request.url)}`,
       level: 'error',
       data: {
         method: request.method,
-        url: request.url,
+        url: stripSensitiveQuery(request.url),
         ip: request.ip,
         statusCode: error.statusCode ?? 500,
       },
@@ -204,7 +206,7 @@ async function main() {
     // Send the error to Sentry
     captureException(error, {
       method: request.method,
-      url: request.url,
+      url: stripSensitiveQuery(request.url),
       ip: request.ip,
     });
 
