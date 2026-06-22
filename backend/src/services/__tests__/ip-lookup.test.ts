@@ -587,6 +587,27 @@ describe('IpLookupService', () => {
         expect((r2.reason as Error).message).toContain('Network failure');
       }
     });
+
+    it('coalesces concurrent same-IP lookups even with different includeLLMAnalysis', async () => {
+      mockCacheGet.mockResolvedValue(null);
+      mockDbGetIpRecord.mockResolvedValue(null);
+
+      let resolveQuery!: (value: ProviderResult[]) => void;
+      mockQueryAll.mockReturnValue(
+        new Promise<ProviderResult[]>((resolve) => {
+          resolveQuery = resolve;
+        })
+      );
+      mockCorrelate.mockReturnValue(createMockRecord('8.8.8.8'));
+
+      const lookup1 = service.lookup('8.8.8.8', false, false); // no LLM
+      const lookup2 = service.lookup('8.8.8.8', false, true); // wants LLM
+
+      resolveQuery([createProviderResult({ provider: 'ip-api.com' })]);
+      await Promise.all([lookup1, lookup2]);
+
+      expect(mockQueryAll).toHaveBeenCalledTimes(1);
+    });
   });
 
   // ─── Error handling ────────────────────────────────────────────────────

@@ -109,9 +109,10 @@ export class IpLookupService {
       logger.debug({ ip }, 'Force refresh requested');
     }
 
-    // Step 4: Request coalescing — if a lookup is already in-flight for
-    // this IP, reuse its promise so we don't hit providers multiple times.
-    const coalescingKey = `${ip}:${forceRefresh}:${includeLLMAnalysis}`;
+    // Step 4: Request coalescing — concurrent lookups for the same IP share a
+    // single in-flight provider query. Keyed on IP + forceRefresh only; the
+    // first caller's includeLLMAnalysis is shared (LLM is enriched out-of-band).
+    const coalescingKey = `${ip}:${forceRefresh}`;
     const pending = this.pendingLookups.get(coalescingKey);
     if (pending) {
       logger.debug({ ip }, 'Coalescing with in-flight lookup');
