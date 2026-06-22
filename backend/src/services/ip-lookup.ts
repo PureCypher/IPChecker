@@ -142,8 +142,10 @@ export class IpLookupService {
       this.globalTimeoutMs
     );
 
-    // Track provider stats
-    await this.trackProviderStats(providerResults);
+    // Track provider stats off the hot path (it swallows its own errors)
+    void this.trackProviderStats(providerResults).catch((error) => {
+      logger.warn({ error }, 'Provider stats tracking failed (detached)');
+    });
 
     // Check if we got any successful results
     const successfulResults = providerResults.filter((r) => r.success);

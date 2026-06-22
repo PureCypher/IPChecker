@@ -370,6 +370,29 @@ describe('IpLookupService', () => {
         'timeout'
       );
     });
+
+    it('does not block the response on provider-stats writes', async () => {
+      mockCacheGet.mockResolvedValue(null);
+      mockDbGetIpRecord.mockResolvedValue(null);
+      mockQueryAll.mockResolvedValue([createProviderResult({ provider: 'ip-api.com' })]);
+      mockCorrelate.mockReturnValue(createMockRecord('8.8.8.8'));
+
+      let statsResolved = false;
+      mockDbUpdateProviderStats.mockImplementation(
+        () =>
+          new Promise<void>((resolve) =>
+            setTimeout(() => {
+              statsResolved = true;
+              resolve();
+            }, 200)
+          )
+      );
+
+      await service.lookup('8.8.8.8', false, false);
+
+      // The response returned before the (slow) stats writes completed.
+      expect(statsResolved).toBe(false);
+    });
   });
 
   // ─── Force refresh behavior ────────────────────────────────────────────
