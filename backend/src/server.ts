@@ -4,6 +4,7 @@ import rateLimit from '@fastify/rate-limit';
 import swagger from '@fastify/swagger';
 import fastifyApiReference from '@scalar/fastify-api-reference';
 import { config } from './config/env.js';
+import { buildGlobalRateLimitOptions } from './config/rate-limit.js';
 import { initSentry, captureException, addBreadcrumb } from './config/sentry.js';
 import { IpLookupService } from './services/ip-lookup.js';
 import { lookupRoutes } from './routes/lookup.js';
@@ -68,23 +69,8 @@ async function main() {
     credentials: true,
   });
 
-  // Rate Limiting
-  await fastify.register(rateLimit, {
-    global: true,
-    max: config.rateLimitPerMinute,
-    timeWindow: '1 minute',
-    ban: config.rateLimitBurst,
-    cache: 10000,
-    allowList: ['127.0.0.1'],
-    errorResponseBuilder: (_request, context) => {
-      return {
-        error: 'Rate limit exceeded',
-        code: 'RATE_LIMIT_EXCEEDED',
-        message: `Too many requests. Try again in ${context.after}`,
-        retryAfter: context.after,
-      };
-    },
-  });
+  // Rate Limiting (no hard ban; see config/rate-limit.ts)
+  await fastify.register(rateLimit, buildGlobalRateLimitOptions(config));
 
   // Swagger/OpenAPI
   await fastify.register(swagger, {
