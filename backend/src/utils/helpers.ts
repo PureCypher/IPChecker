@@ -23,10 +23,24 @@ export function hashObject(obj: unknown): string {
 }
 
 /**
- * Sleep for specified milliseconds
+ * Sleep for specified milliseconds. Resolves early if the optional signal aborts.
  */
-export function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve();
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 /**
@@ -60,7 +74,7 @@ export async function retry<T>(
           delayMs * Math.pow(2, attempt) + Math.random() * 1000,
           maxDelayMs
         );
-        await sleep(delay);
+        await sleep(delay, signal);
       }
     }
   }
