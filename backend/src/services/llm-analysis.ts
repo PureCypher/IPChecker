@@ -2,6 +2,7 @@ import type { CorrelatedIpRecord } from '@ipintel/shared';
 import { getEnvNumber, getEnvString, getEnvBool } from '../utils/helpers.js';
 import { logger } from '../config/logger.js';
 import { ThreatIntelExtractor } from './threat-intel-extractors.js';
+import { resolveModel } from './llm-model.js';
 
 export interface ThreatIndicatorDetail {
   indicator: string;
@@ -132,9 +133,7 @@ export class LLMAnalysisService {
     this.ollamaApiKey = getEnvString('OLLAMA_API_KEY', '');
     this.openaiApiUrl = getEnvString('LLM_API_URL', 'https://api.groq.com/openai/v1');
     this.openaiApiKey = getEnvString('LLM_API_KEY', '');
-    this.model = this.provider === 'openai'
-      ? getEnvString('LLM_MODEL', getEnvString('OLLAMA_MODEL', 'minimax-m2.5'))
-      : getEnvString('OLLAMA_MODEL', 'mistral:latest');
+    this.model = resolveModel(this.provider);
     this.enabled = getEnvBool('LLM_ENABLED', true);
     this.timeoutMs = getEnvNumber('LLM_TIMEOUT_MS', 30000);
     this.threatIntelExtractor = new ThreatIntelExtractor();
