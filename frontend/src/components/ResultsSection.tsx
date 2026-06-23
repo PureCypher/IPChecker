@@ -9,6 +9,7 @@ import { StatusBadge, type StatusVariant } from './glass/StatusBadge.js';
 import { FlagChip } from './glass/FlagChip.js';
 import { ProviderRow, type ProviderStatus } from './glass/ProviderRow.js';
 import type { LlmStatus } from '../hooks/useStreamingLookup.js';
+import { hasRenderableCoordinates } from '../utils/coordinates.js';
 
 // Lazy load map component (heavy dependency)
 const MapView = lazy(() => import('./MapView.js').then((m) => ({ default: m.MapView })));
@@ -178,7 +179,7 @@ export function ResultsSection({ result, error, llmStatus = 'idle' }: ResultsSec
         </GlassPanel>
 
         {/* ── GEO panel ── */}
-        {(locationParts.length > 0 || result.location?.coordinates) && (
+        {(locationParts.length > 0 || hasRenderableCoordinates(result.location)) && (
           <GlassPanel accent="scan" className="animate-panel-in rounded-panel p-6">
             <h4 className="mb-4 flex items-center space-x-2 font-display text-lg font-semibold uppercase tracking-tight text-text">
               <svg
@@ -219,7 +220,7 @@ export function ResultsSection({ result, error, llmStatus = 'idle' }: ResultsSec
               )}
             </div>
 
-            {result.location?.coordinates && (
+            {hasRenderableCoordinates(result.location) && (
               <Suspense
                 fallback={<div className="h-64 animate-pulse rounded-panel bg-glass/40" />}
               >
