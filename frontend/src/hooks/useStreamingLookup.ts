@@ -46,6 +46,9 @@ export function useStreamingLookup(): UseStreamingLookupReturn {
 
   const eventSourceRef = useRef<EventSource | null>(null);
   const fallbackAbortRef = useRef<AbortController | null>(null);
+  const requestIdRef = useRef(0);
+  const watchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const WATCHDOG_MS = 60_000;
 
   const cancel = useCallback(() => {
     if (eventSourceRef.current) {
@@ -55,6 +58,10 @@ export function useStreamingLookup(): UseStreamingLookupReturn {
     if (fallbackAbortRef.current) {
       fallbackAbortRef.current.abort();
       fallbackAbortRef.current = null;
+    }
+    if (watchdogRef.current) {
+      clearTimeout(watchdogRef.current);
+      watchdogRef.current = null;
     }
     setState((prev) => ({ ...prev, isStreaming: false }));
   }, []);
@@ -110,6 +117,18 @@ export function useStreamingLookup(): UseStreamingLookupReturn {
       // Cancel any existing lookup
       cancel();
 
+      const myId = ++requestIdRef.current;
+      const armWatchdog = () => {
+        if (watchdogRef.current) clearTimeout(watchdogRef.current);
+        watchdogRef.current = setTimeout(() => {
+          if (requestIdRef.current !== myId) return;
+          eventSourceRef.current?.close();
+          eventSourceRef.current = null;
+          setState((prev) => ({ ...prev, isStreaming: false, error: 'Lookup timed out' }));
+        }, WATCHDOG_MS);
+      };
+      armWatchdog();
+
       // Reset state
       setState({
         progress: 0,
@@ -133,6 +152,9 @@ export function useStreamingLookup(): UseStreamingLookupReturn {
         eventSourceRef.current = eventSource;
 
         eventSource.onmessage = (event) => {
+          if (requestIdRef.current !== myId) return;
+          armWatchdog();
+
           try {
             const data = JSON.parse(event.data);
 
@@ -169,6 +191,10 @@ export function useStreamingLookup(): UseStreamingLookupReturn {
                 break;
 
               case 'lookup_complete':
+                if (watchdogRef.current) {
+                  clearTimeout(watchdogRef.current);
+                  watchdogRef.current = null;
+                }
                 setState((prev) => ({
                   ...prev,
                   isStreaming: false,
@@ -181,6 +207,10 @@ export function useStreamingLookup(): UseStreamingLookupReturn {
                 break;
 
               case 'lookup_error':
+                if (watchdogRef.current) {
+                  clearTimeout(watchdogRef.current);
+                  watchdogRef.current = null;
+                }
                 setState((prev) => ({
                   ...prev,
                   isStreaming: false,
@@ -190,12 +220,17 @@ export function useStreamingLookup(): UseStreamingLookupReturn {
                 eventSourceRef.current = null;
                 break;
             }
-          } catch {
-            // Ignore JSON parse errors on individual messages
+          } catch (err) {
+            console.warn('SSE parse error', event.data, err);
           }
         };
 
         eventSource.onerror = () => {
+          if (requestIdRef.current !== myId) return;
+          if (watchdogRef.current) {
+            clearTimeout(watchdogRef.current);
+            watchdogRef.current = null;
+          }
           eventSource.close();
           eventSourceRef.current = null;
 
