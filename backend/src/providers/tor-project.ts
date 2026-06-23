@@ -1,4 +1,6 @@
 import type { ProviderResult } from '@ipintel/shared';
+import { getEnvNumber } from '../utils/helpers.js';
+import { listCache } from './list-cache.js';
 import { BaseProvider } from './base-provider.js';
 
 /**
@@ -13,18 +15,22 @@ export class TorProjectProvider extends BaseProvider {
     signal: AbortSignal
   ): Promise<Partial<ProviderResult>> {
     // Fetch the bulk exit list
-    const response = await this.fetchWithTimeout(
-      'https://check.torproject.org/torbulkexitlist',
-      { signal },
-      this.config.timeoutMs
+    const exitNodes = await listCache.get(
+      'tor-exit-list',
+      async () => {
+        const response = await this.fetchWithTimeout(
+          'https://check.torproject.org/torbulkexitlist',
+          { signal },
+          this.config.timeoutMs
+        );
+        if (!response.ok) {
+          throw new Error(`Tor Project returned ${response.status}: ${response.statusText}`);
+        }
+        const text = await response.text();
+        return text.split('\n').filter((line) => line && !line.startsWith('#'));
+      },
+      getEnvNumber('TOR_LIST_TTL_MS', 3600000) // 1h default
     );
-
-    if (!response.ok) {
-      throw new Error(`Tor Project returned ${response.status}: ${response.statusText}`);
-    }
-
-    const text = await response.text();
-    const exitNodes = text.split('\n').filter(line => line && !line.startsWith('#'));
 
     const isTorExit = exitNodes.includes(ip);
 
