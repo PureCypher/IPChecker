@@ -114,8 +114,15 @@ export async function streamingLookupRoutes(
               !cached.metadata?.llmAnalysis
             ) {
               sendEvent({ event: 'llm_start' });
-              const enriched = await ipLookupService.enrichWithLLM(cached);
-              sendEvent({ event: 'llm_analysis', data: enriched?.metadata?.llmAnalysis ?? null });
+              try {
+                const enriched = await ipLookupService.enrichWithLLM(cached);
+                sendEvent({ event: 'llm_analysis', data: enriched?.metadata?.llmAnalysis ?? null });
+              } catch (err) {
+                // LLM enrichment failed after the verdict was already delivered — degrade
+                // gracefully rather than emitting lookup_error after lookup_complete.
+                logger.warn({ err }, 'LLM enrichment failed after verdict sent');
+                sendEvent({ event: 'llm_analysis', data: null });
+              }
             }
             raw.end();
             return reply.hijack();
@@ -191,8 +198,15 @@ export async function streamingLookupRoutes(
         // Enrich with LLM out-of-band and deliver as a separate event.
         if (includeLLMAnalysis && ipLookupService.isLlmEnabled()) {
           sendEvent({ event: 'llm_start' });
-          const enriched = await ipLookupService.enrichWithLLM(correlatedRecord);
-          sendEvent({ event: 'llm_analysis', data: enriched?.metadata?.llmAnalysis ?? null });
+          try {
+            const enriched = await ipLookupService.enrichWithLLM(correlatedRecord);
+            sendEvent({ event: 'llm_analysis', data: enriched?.metadata?.llmAnalysis ?? null });
+          } catch (err) {
+            // LLM enrichment failed after the verdict was already delivered — degrade
+            // gracefully rather than emitting lookup_error after lookup_complete.
+            logger.warn({ err }, 'LLM enrichment failed after verdict sent');
+            sendEvent({ event: 'llm_analysis', data: null });
+          }
         }
 
         raw.end();

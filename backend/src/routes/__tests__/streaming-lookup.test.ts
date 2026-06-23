@@ -110,6 +110,7 @@ async function collectSseEvents(
 ): Promise<Array<Record<string, unknown>>> {
   const written: string[] = [];
 
+  // NOTE: process-wide prototype patch; safe under vitest's default pool (files concurrent, tests-within-file sequential) because collectSseEvents restores it in finally. Would need rework under --pool=vmThreads (shared module cache).
   // Patch write on the class level before the request so any ServerResponse
   // created in the handler sees our collector.
   const { ServerResponse } = await import('node:http');
@@ -228,6 +229,32 @@ describe('streamingLookupRoutes – live path', () => {
     expect(types).toContain('lookup_complete');
     expect(types).not.toContain('llm_analysis');
     expect(service.enrichWithLLM).not.toHaveBeenCalled();
+  });
+
+  it('degrades gracefully when enrichWithLLM rejects after verdict sent', async () => {
+    const { app, service } = buildApp({
+      enrichWithLLM: vi.fn(async () => {
+        throw new Error('LLM service unavailable');
+      }),
+    });
+    await app.ready();
+
+    const events = await collectSseEvents(app, '/lookup/stream?ip=8.8.8.8&includeLLMAnalysis=true');
+
+    const types = events.map((e) => e['event']);
+    const lcIdx = types.indexOf('lookup_complete');
+    const laIdx = types.indexOf('llm_analysis');
+    const leIdx = types.indexOf('lookup_error');
+
+    // lookup_complete must come before llm_analysis
+    expect(lcIdx).toBeGreaterThanOrEqual(0);
+    expect(laIdx).toBeGreaterThanOrEqual(0);
+    expect(lcIdx).toBeLessThan(laIdx);
+    // lookup_error must NOT be emitted (graceful degradation)
+    expect(leIdx).toBe(-1);
+    // llm_analysis must carry null (error gracefully handled)
+    const llmEvent = events[laIdx];
+    expect(llmEvent?.['data']).toBeNull();
   });
 });
 
