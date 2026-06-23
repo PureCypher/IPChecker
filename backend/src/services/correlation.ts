@@ -124,7 +124,7 @@ export class CorrelationService {
 
     // Fallback: Check ASN/Org against known VPN provider mappings
     // Only if we didn't get a provider name from the VPN detection APIs
-    if ((!vpnProvider || vpnProvider === null) && isVpn) {
+    if ((!vpnProvider || vpnProvider === null) && isVpn !== false) {
       const mappedProvider = identifyVPNProvider(asn, org);
       if (mappedProvider) {
         vpnProvider = mappedProvider;
@@ -222,21 +222,18 @@ export class CorrelationService {
       return values[0]!.value;
     }
 
-    // Conflict detected - resolve using strategy
-    const conflictValues = Array.from(grouped.entries()).map(
-      ([value, providers]) => ({
-        value,
-        providers: providers.map((p) => p.provider),
-        trustScore:
-          providers.reduce((sum, p) => sum + p.trustRank, 0) / providers.length,
-        count: providers.length,
-      })
-    );
+    // Conflict detected - resolve using trust-weighted strategy
+    const conflictValues = Array.from(grouped.entries()).map(([value, providers]) => ({
+      value,
+      providers: providers.map((p) => p.provider),
+      trustScore: providers.reduce((sum, p) => sum + p.trustRank, 0), // summed trust
+      count: providers.length,
+    }));
 
-    // Sort by count (majority), then by trust score
+    // Trust-weighted: highest summed trust wins; tie-break by count
     conflictValues.sort((a, b) => {
-      if (a.count !== b.count) return b.count - a.count;
-      return b.trustScore - a.trustScore;
+      if (a.trustScore !== b.trustScore) return b.trustScore - a.trustScore;
+      return b.count - a.count;
     });
 
     const resolved = conflictValues[0]!.value;
@@ -245,10 +242,7 @@ export class CorrelationService {
       field: String(field),
       values: conflictValues,
       resolved,
-      reason:
-        conflictValues[0]!.count > conflictValues[1]!.count
-          ? 'majority vote'
-          : 'highest trust',
+      reason: 'trust-weighted',
     });
 
     return resolved;
@@ -435,8 +429,15 @@ export class CorrelationService {
       return 'medium';
     }
 
-    // Low risk otherwise
-    if (abuseScore !== undefined || Object.values(flags).some((v) => v !== undefined)) {
+    // Low risk otherwise — only check threat-relevant signals, not always-present confidence/vpnProvider
+    const hasSignal =
+      abuseScore !== undefined ||
+      flags.isProxy !== undefined ||
+      flags.isVpn !== undefined ||
+      flags.isTor !== undefined ||
+      flags.isHosting !== undefined ||
+      flags.isMobile !== undefined;
+    if (hasSignal) {
       return 'low';
     }
 

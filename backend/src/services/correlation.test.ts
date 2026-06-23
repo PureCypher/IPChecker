@@ -41,7 +41,7 @@ describe('CorrelationService', () => {
     });
 
     describe('value correlation', () => {
-      it('should use majority vote for conflicting values', () => {
+      it('should use trust-weighted voting for conflicting values', () => {
         const results: ProviderResult[] = [
           createProviderResult({ provider: 'a', country: 'United States' }),
           createProviderResult({ provider: 'b', country: 'United States' }),
@@ -52,10 +52,10 @@ describe('CorrelationService', () => {
 
         expect(record.location.country).toBe('United States');
         expect(record.metadata.conflicts).toBeDefined();
-        expect(record.metadata.conflicts![0].reason).toBe('majority vote');
+        expect(record.metadata.conflicts![0].reason).toBe('trust-weighted');
       });
 
-      it('should use trust rank when vote is tied', () => {
+      it('should prefer higher-trust provider when vote is tied', () => {
         const results: ProviderResult[] = [
           createProviderResult({ provider: 'abuseipdb.com', country: 'United States' }), // trust 9
           createProviderResult({ provider: 'ip-api.com', country: 'Canada' }), // trust 6
@@ -63,9 +63,9 @@ describe('CorrelationService', () => {
 
         const record = service.correlate(testIp, results, 'live', cacheTtl);
 
-        // Should prefer abuseipdb.com due to higher trust rank
+        // Should prefer abuseipdb.com due to higher summed trust rank
         expect(record.location.country).toBe('United States');
-        expect(record.metadata.conflicts![0].reason).toBe('highest trust');
+        expect(record.metadata.conflicts![0].reason).toBe('trust-weighted');
       });
     });
 
