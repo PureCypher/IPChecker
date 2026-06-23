@@ -234,6 +234,32 @@ describe('IpLookupService', () => {
       );
     });
 
+    it('serves a stale cache hit immediately and refreshes in the background', async () => {
+      const base = createMockRecord('8.8.8.8');
+      const stale = { ...base, metadata: { ...base.metadata, source: 'stale' as const } };
+      mockCacheGet.mockResolvedValue(stale);
+      mockQueryAll.mockResolvedValue([createProviderResult({ provider: 'ip-api.com' })]);
+      mockCorrelate.mockReturnValue(base);
+
+      const result = await service.lookup('8.8.8.8', false, false);
+
+      // Returns immediately with the stale record
+      expect(result.metadata.source).toBe('stale');
+      // Background refresh fires a single provider query
+      await vi.waitFor(() => expect(mockQueryAll).toHaveBeenCalledTimes(1));
+    });
+
+    it('does NOT trigger a background refresh for a fresh ("cache") hit', async () => {
+      const cached = createMockRecord('8.8.8.8');
+      mockCacheGet.mockResolvedValue(cached); // source: 'live' (not stale)
+
+      await service.lookup('8.8.8.8', false, false);
+
+      // Give any potential fire-and-forget a tick to run
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(mockQueryAll).not.toHaveBeenCalled();
+    });
+
     it('should skip LLM analysis when includeLLMAnalysis is false', async () => {
       const cachedRecord = createMockRecord('8.8.8.8');
       mockCacheGet.mockResolvedValue(cachedRecord);

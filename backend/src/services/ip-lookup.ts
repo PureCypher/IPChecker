@@ -87,6 +87,11 @@ export class IpLookupService {
             logger.warn({ err, ip }, 'Background LLM enrichment failed')
           );
         }
+        // Stale-while-revalidate: fire a single-flight background re-query so
+        // the next request finds fresh data (does NOT block this response).
+        if (cached.metadata?.source === 'stale') {
+          this.refreshInBackground(ip);
+        }
         return cached;
       }
       logger.debug({ ip }, 'Cache MISS');
@@ -178,6 +183,18 @@ export class IpLookupService {
 
     logger.info({ ip, providers: successfulResults.length }, 'Live lookup completed');
     return correlatedRecord;
+  }
+
+  /** Single-flight background re-query for a stale cache read (stale-while-revalidate). */
+  private refreshInBackground(ip: string): void {
+    const key = `${ip}:background`;
+    if (this.pendingLookups.has(key)) return; // already refreshing
+    const promise = this.executeProviderLookup(ip, false).catch((err) => {
+      logger.warn({ err, ip }, 'Background stale refresh failed');
+      return undefined as unknown as CorrelatedIpRecord;
+    });
+    this.pendingLookups.set(key, promise);
+    void promise.finally(() => this.pendingLookups.delete(key));
   }
 
   /**
