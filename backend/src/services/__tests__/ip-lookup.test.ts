@@ -203,7 +203,7 @@ describe('IpLookupService', () => {
       expect(mockQueryAll).not.toHaveBeenCalled();
     });
 
-    it('should add LLM analysis when cached record lacks it and LLM is enabled', async () => {
+    it('returns cached record immediately and enriches with LLM in the background', async () => {
       const cachedRecord = createMockRecord('8.8.8.8', {
         metadata: {
           ...createMockRecord('8.8.8.8').metadata,
@@ -212,18 +212,26 @@ describe('IpLookupService', () => {
         },
       });
       mockCacheGet.mockResolvedValue(cachedRecord);
-      mockAnalyzeIP.mockResolvedValue({
-        summary: 'Fresh LLM analysis',
-      });
+      mockAnalyzeIP.mockResolvedValue({ summary: 'Fresh LLM analysis' });
 
       const result = await service.lookup('8.8.8.8', false, true);
 
+      // Verdict returns WITHOUT waiting for the LLM.
+      expect(result.metadata.llmAnalysis).toBeUndefined();
+      // Enrichment was triggered against the cached record.
       expect(mockAnalyzeIP).toHaveBeenCalledWith(cachedRecord);
-      expect(result.metadata.llmAnalysis).toEqual({
-        summary: 'Fresh LLM analysis',
-      });
-      // Should NOT query providers
+      // Should NOT query providers.
       expect(mockQueryAll).not.toHaveBeenCalled();
+
+      // Let the fire-and-forget enrichment settle, then the cache was updated.
+      await vi.waitFor(() =>
+        expect(mockCacheSet).toHaveBeenCalledWith(
+          '8.8.8.8',
+          expect.objectContaining({
+            metadata: expect.objectContaining({ llmAnalysis: { summary: 'Fresh LLM analysis' } }),
+          })
+        )
+      );
     });
 
     it('should skip LLM analysis when includeLLMAnalysis is false', async () => {
@@ -262,7 +270,7 @@ describe('IpLookupService', () => {
       expect(mockQueryAll).not.toHaveBeenCalled();
     });
 
-    it('should add LLM analysis to DB record when requested', async () => {
+    it('returns DB record immediately and enriches with LLM in the background', async () => {
       mockCacheGet.mockResolvedValue(null);
 
       const dbRecord = createMockRecord('8.8.8.8', {
@@ -276,16 +284,19 @@ describe('IpLookupService', () => {
 
       const result = await service.lookup('8.8.8.8', false, true);
 
+      // Verdict returns WITHOUT waiting for the LLM.
+      expect(result.metadata.llmAnalysis).toBeUndefined();
+      // Enrichment was triggered against the DB record.
       expect(mockAnalyzeIP).toHaveBeenCalledWith(dbRecord);
-      expect(result.metadata.llmAnalysis).toEqual({ summary: 'LLM enriched' });
-      // Cache should be populated with the LLM-enriched record
-      expect(mockCacheSet).toHaveBeenCalledWith(
-        '8.8.8.8',
-        expect.objectContaining({
-          metadata: expect.objectContaining({
-            llmAnalysis: { summary: 'LLM enriched' },
-          }),
-        })
+
+      // Let the fire-and-forget enrichment settle, then the cache was updated with the enriched record.
+      await vi.waitFor(() =>
+        expect(mockCacheSet).toHaveBeenCalledWith(
+          '8.8.8.8',
+          expect.objectContaining({
+            metadata: expect.objectContaining({ llmAnalysis: { summary: 'LLM enriched' } }),
+          })
+        )
       );
     });
   });
@@ -320,25 +331,30 @@ describe('IpLookupService', () => {
       expect(result).toEqual(correlatedRecord);
     });
 
-    it('should add LLM analysis to correlated record when enabled', async () => {
+    it('returns the correlated record immediately and enriches with LLM in the background', async () => {
       mockCacheGet.mockResolvedValue(null);
       mockDbGetIpRecord.mockResolvedValue(null);
-
-      const providerResults: ProviderResult[] = [
-        createProviderResult({ provider: 'ip-api.com' }),
-      ];
-      mockQueryAll.mockResolvedValue(providerResults);
-
+      mockQueryAll.mockResolvedValue([createProviderResult({ provider: 'ip-api.com' })]);
       const correlatedRecord = createMockRecord('8.8.8.8');
       mockCorrelate.mockReturnValue(correlatedRecord);
       mockAnalyzeIP.mockResolvedValue({ summary: 'Live LLM analysis' });
 
       const result = await service.lookup('8.8.8.8', false, true);
 
+      // Verdict returns WITHOUT waiting for the LLM.
+      expect(result.metadata.llmAnalysis).toBeUndefined();
+      // Enrichment was triggered against the correlated record.
       expect(mockAnalyzeIP).toHaveBeenCalledWith(correlatedRecord);
-      expect(result.metadata.llmAnalysis).toEqual({
-        summary: 'Live LLM analysis',
-      });
+
+      // Let the fire-and-forget enrichment settle, then the cache was updated with the analysis.
+      await vi.waitFor(() =>
+        expect(mockCacheSet).toHaveBeenCalledWith(
+          '8.8.8.8',
+          expect.objectContaining({
+            metadata: expect.objectContaining({ llmAnalysis: { summary: 'Live LLM analysis' } }),
+          })
+        )
+      );
     });
 
     it('should track provider stats after querying', async () => {

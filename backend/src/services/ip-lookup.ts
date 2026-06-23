@@ -83,7 +83,9 @@ export class IpLookupService {
         logger.debug({ ip }, 'Cache HIT');
         // Add LLM analysis if not present and requested
         if (includeLLMAnalysis && this.llmEnabled && !cached.metadata?.llmAnalysis) {
-          return this.addLLMAnalysis(cached);
+          void this.enrichWithLLM(cached).catch((err) =>
+            logger.warn({ err, ip }, 'Background LLM enrichment failed')
+          );
         }
         return cached;
       }
@@ -94,15 +96,14 @@ export class IpLookupService {
       if (dbRecord) {
         logger.debug({ ip }, 'Database HIT');
 
-        // Add LLM analysis if requested
-        const recordWithAnalysis = includeLLMAnalysis && this.llmEnabled
-          ? await this.addLLMAnalysis(dbRecord)
-          : dbRecord;
-
-        // Populate cache from database
-        await this.cache.set(ip, recordWithAnalysis);
-
-        return recordWithAnalysis;
+        // Populate cache from database, return immediately, enrich async.
+        await this.cache.set(ip, dbRecord);
+        if (includeLLMAnalysis && this.llmEnabled) {
+          void this.enrichWithLLM(dbRecord).catch((err) =>
+            logger.warn({ err, ip }, 'Background LLM enrichment failed')
+          );
+        }
+        return dbRecord;
       }
       logger.debug({ ip }, 'Database MISS');
     } else {
@@ -155,53 +156,54 @@ export class IpLookupService {
     }
 
     // Correlate results
-    let correlatedRecord = this.correlation.correlate(
+    const correlatedRecord = this.correlation.correlate(
       ip,
       providerResults,
       'live',
       this.cacheTtlSeconds
     );
 
-    // Add LLM analysis if enabled
-    if (includeLLMAnalysis && this.llmEnabled) {
-      correlatedRecord = await this.addLLMAnalysis(correlatedRecord);
-    }
-
-    // Save to cache and database
+    // Save the provider-only verdict to cache and DB immediately.
     await Promise.all([
       this.cache.set(ip, correlatedRecord),
       this.database.saveIpRecord(correlatedRecord),
     ]);
 
-    logger.info({ ip, providers: successfulResults.length }, 'Live lookup completed');
+    // Enrich with LLM out-of-band (does not block the verdict).
+    if (includeLLMAnalysis && this.llmEnabled) {
+      void this.enrichWithLLM(correlatedRecord).catch((err) =>
+        logger.warn({ err, ip }, 'Background LLM enrichment failed')
+      );
+    }
 
+    logger.info({ ip, providers: successfulResults.length }, 'Live lookup completed');
     return correlatedRecord;
   }
 
   /**
-   * Add LLM analysis to a correlated record
+   * Run LLM analysis for a record and persist the enriched copy to cache.
+   * Returns the enriched record, or null if no analysis was produced.
+   * Safe to call fire-and-forget (analyzeIP degrades to null on failure).
    */
-  private async addLLMAnalysis(record: CorrelatedIpRecord): Promise<CorrelatedIpRecord> {
-    try {
-      const analysis = await this.llmAnalysis.analyzeIP(record);
-      if (analysis) {
-        const enriched = {
-          ...record,
-          metadata: {
-            ...record.metadata,
-            llmAnalysis: analysis as unknown as LLMAnalysis,
-          },
-        };
-        // Persist the enriched record back to cache so subsequent hits include LLM data
-        this.cache.set(record.ip, enriched).catch((err) => {
-          logger.warn({ err, ip: record.ip }, 'Failed to update cache with LLM analysis');
-        });
-        return enriched;
-      }
-    } catch (error) {
-      logger.warn({ error, ip: record.ip }, 'LLM analysis failed, continuing without');
+  async enrichWithLLM(record: CorrelatedIpRecord): Promise<CorrelatedIpRecord | null> {
+    if (!this.llmEnabled) {
+      return null;
     }
-    return record;
+    const analysis = await this.llmAnalysis.analyzeIP(record);
+    if (!analysis) {
+      return null;
+    }
+    const enriched: CorrelatedIpRecord = {
+      ...record,
+      metadata: {
+        ...record.metadata,
+        llmAnalysis: analysis as unknown as LLMAnalysis,
+      },
+    };
+    await this.cache.set(record.ip, enriched).catch((err) => {
+      logger.warn({ err, ip: record.ip }, 'Failed to cache LLM-enriched record');
+    });
+    return enriched;
   }
 
   /**
