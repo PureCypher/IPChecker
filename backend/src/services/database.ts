@@ -78,6 +78,8 @@ export class DatabaseService {
           updatedAt: record.updatedAt.toISOString(),
           expiresAt: record.expiresAt.toISOString(),
           ttlSeconds: calculateTtl(record.expiresAt),
+          // Spread extras stored in the metadata column; old rows have null → spread nothing
+          ...((record.metadata as Record<string, unknown> | null) ?? {}),
         },
       };
 
@@ -122,6 +124,13 @@ export class DatabaseService {
           source: record.metadata.source,
           hash,
           expiresAt,
+          metadata: {
+            warnings: record.metadata.warnings,
+            partialData: record.metadata.partialData,
+            providersQueried: record.metadata.providersQueried,
+            providersSucceeded: record.metadata.providersSucceeded,
+            llmAnalysis: record.metadata.llmAnalysis,
+          } as InputJsonValue,
         },
         update: {
           asn: record.asn,
@@ -139,6 +148,13 @@ export class DatabaseService {
           source: record.metadata.source,
           hash,
           expiresAt,
+          metadata: {
+            warnings: record.metadata.warnings,
+            partialData: record.metadata.partialData,
+            providersQueried: record.metadata.providersQueried,
+            providersSucceeded: record.metadata.providersSucceeded,
+            llmAnalysis: record.metadata.llmAnalysis,
+          } as InputJsonValue,
           updatedAt: new Date(),
         },
       });
