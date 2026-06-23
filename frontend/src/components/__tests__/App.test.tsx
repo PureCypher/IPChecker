@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -156,6 +156,9 @@ describe('App', () => {
   it('renders the AI-Powered badge in the footer', () => {
     render(<App />);
 
-    expect(screen.getByText('AI-Powered')).toBeInTheDocument();
+    // The TB-1 restyle also renders an "AI-Powered" status badge elsewhere,
+    // so scope the assertion to the footer (contentinfo) landmark.
+    const footer = screen.getByRole('contentinfo');
+    expect(within(footer).getByText('AI-Powered')).toBeInTheDocument();
   });
 });

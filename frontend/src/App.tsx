@@ -5,7 +5,7 @@ import { Header } from './components/Header';
 import { SearchSection } from './components/SearchSection';
 import type { SearchSectionHandle } from './components/SearchSection';
 import { ResultsSection } from './components/ResultsSection';
-import { LookupProgress } from './components/LookupProgress';
+import { VerdictCard } from './components/VerdictCard';
 import { BulkLookup } from './components/BulkLookup';
 import { Dashboard } from './components/Dashboard';
 import { ComparisonView } from './components/ComparisonView';
@@ -18,6 +18,8 @@ import { useStreamingLookup } from './hooks/useStreamingLookup';
 import { useSearchHistory } from './hooks/useSearchHistory';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { Showcase } from './components/glass/Showcase';
+import { PillNav } from './components/glass/PillNav';
+import { StatusBadge } from './components/glass/StatusBadge';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -160,25 +162,25 @@ function AppContent() {
   ];
 
   return (
-    <div className="min-h-screen bg-dark-bg">
+    <div className="min-h-screen bg-void">
       <Toaster
         position="top-right"
         toastOptions={{
           style: {
-            background: '#12121a',
-            color: '#e0e0e0',
-            border: '1px solid #1e1e2e',
+            background: 'rgb(var(--glass-rgb))',
+            color: 'rgb(var(--text))',
+            border: '1px solid rgb(var(--border))',
           },
           success: {
             iconTheme: {
-              primary: '#00ff88',
-              secondary: '#12121a',
+              primary: 'rgb(var(--signal))',
+              secondary: 'rgb(var(--glass-rgb))',
             },
           },
           error: {
             iconTheme: {
-              primary: '#ff4444',
-              secondary: '#12121a',
+              primary: 'rgb(var(--alert))',
+              secondary: 'rgb(var(--glass-rgb))',
             },
           },
         }}
@@ -186,26 +188,14 @@ function AppContent() {
       <Header />
 
       {/* Tab Navigation */}
-      <nav className="border-b border-dark-border bg-dark-surface/30">
-        <div className="container mx-auto px-4">
-          <div className="flex space-x-1">
-            {tabs.map((tab) => (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={`flex items-center space-x-2 px-4 py-3 text-sm font-medium transition-colors border-b-2 -mb-px ${
-                  activeTab === tab.id
-                    ? 'text-dark-accent-blue border-dark-accent-blue'
-                    : 'text-dark-text-muted border-transparent hover:text-dark-text-secondary hover:border-dark-border'
-                }`}
-              >
-                {tab.icon}
-                <span>{tab.label}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      </nav>
+      <div className="container mx-auto px-4 py-4">
+        <PillNav
+          tabs={tabs.map((t) => ({ id: t.id, label: t.label, icon: t.icon }))}
+          activeId={activeTab}
+          onChange={(id) => setActiveTab(id as TabType)}
+          ariaLabel="Primary navigation"
+        />
+      </div>
 
       <main className="pb-12">
         {activeTab === 'lookup' && (
@@ -216,16 +206,21 @@ function AppContent() {
               isLoading={isLoading}
               searchHistory={history.map(item => item.ip)}
             />
-            {isLoading ? (
-              <LookupProgress
-                progress={streaming.progress}
-                total={streaming.total}
-                completedProviders={streaming.completedProviders}
-                onCancel={streaming.cancel}
-              />
-            ) : (
-              <ResultsSection result={streaming.result} error={streaming.error} />
+            {(streaming.isStreaming || streaming.result) && (
+              <div className="container mx-auto px-4 pt-2">
+                <div className="mx-auto max-w-2xl">
+                  <VerdictCard
+                    result={streaming.result}
+                    progress={streaming.progress}
+                    total={streaming.total}
+                    completedProviders={streaming.completedProviders}
+                    isStreaming={streaming.isStreaming}
+                    fromCache={streaming.fromCache}
+                  />
+                </div>
+              </div>
             )}
+            <ResultsSection result={streaming.result} error={streaming.error} />
           </>
         )}
 
@@ -276,23 +271,20 @@ function AppContent() {
         )}
       </main>
 
-      <footer className="border-t border-dark-border">
+      <footer className="border-t border-border">
         <div className="container mx-auto px-4 py-6">
-          <div className="flex flex-col md:flex-row items-center justify-between text-sm text-dark-text-muted">
+          <div className="flex flex-col md:flex-row items-center justify-between text-sm text-text-muted">
             <div className="flex items-center space-x-4">
               <a
                 href="/api/docs"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="hover:text-dark-accent-blue transition-colors"
+                className="hover:text-signal transition-colors"
               >
                 API Documentation
               </a>
-              <span className="text-dark-border">|</span>
-              <span className="flex items-center space-x-1">
-                <span className="w-2 h-2 rounded-full bg-dark-accent-green animate-pulse" />
-                <span>AI-Powered</span>
-              </span>
+              <span className="text-border">|</span>
+              <StatusBadge variant="live" label="AI-Powered" />
             </div>
             <div className="flex items-center space-x-4 mt-2 md:mt-0">
               <span>Build: v2.0.0 | Multi-Provider Intelligence + Ollama AI</span>

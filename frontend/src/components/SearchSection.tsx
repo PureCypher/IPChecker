@@ -1,5 +1,6 @@
 import { useState, useRef, forwardRef, useImperativeHandle } from 'react';
 import { validateIPWithMessage, normalizeIP } from '@/utils/validation';
+import { GlassPanel } from './glass/GlassPanel.js';
 
 interface SearchSectionProps {
   onSearch: (ip: string) => void;
@@ -18,6 +19,19 @@ const EXAMPLE_IPS = [
   { label: '1.1.1.1', description: 'Cloudflare DNS' },
   { label: '208.67.222.222', description: 'OpenDNS' },
 ];
+
+/**
+ * Shared glass-pill chip styling for example/history IPs (cribbed from the
+ * FlagChip treatment in §4): lightweight `bg-glass/40` fill, mono uppercase
+ * label, signal-tinted hover + visible focus ring. Color is never the only
+ * signal — the IP text itself is the content.
+ */
+const CHIP_CLASSES =
+  'inline-flex items-center rounded-pill border border-border bg-glass/40 px-3 py-1 ' +
+  'font-mono text-xs tracking-[0.04em] text-text-muted transition-colors ' +
+  'hover:border-signal/40 hover:text-signal ' +
+  'focus:outline-none focus-visible:ring-2 focus-visible:ring-signal/60 ' +
+  'disabled:cursor-not-allowed disabled:opacity-50';
 
 export const SearchSection = forwardRef<SearchSectionHandle, SearchSectionProps>(
   function SearchSection({ onSearch, isLoading, searchHistory = [] }, ref) {
@@ -76,9 +90,9 @@ export const SearchSection = forwardRef<SearchSectionHandle, SearchSectionProps>
 
     return (
       <section className="container mx-auto px-4 py-8">
-        <div className="max-w-2xl mx-auto">
-          <div className="card fade-in">
-            <h2 className="text-xl font-semibold mb-4 text-dark-text-primary">
+        <div className="mx-auto max-w-2xl">
+          <GlassPanel accent="signal" ambient className="p-6">
+            <h2 className="mb-4 font-display text-xl font-semibold tracking-[0.02em] text-text">
               Lookup IP Address
             </h2>
 
@@ -91,7 +105,9 @@ export const SearchSection = forwardRef<SearchSectionHandle, SearchSectionProps>
                     value={ip}
                     onChange={(e) => setIp(e.target.value)}
                     placeholder="Enter IPv4 or IPv6 address (e.g., 8.8.8.8)"
-                    className={`input ${ip ? 'pr-10' : ''}`}
+                    className={`w-full rounded-input border border-border bg-glass/40 px-4 py-2.5 font-mono text-sm text-text placeholder-text-muted transition-colors focus:border-signal/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-signal/60 disabled:cursor-not-allowed disabled:opacity-60 ${
+                      ip ? 'pr-10' : ''
+                    }`}
                     disabled={isLoading}
                     aria-label="IP address input"
                     autoComplete="off"
@@ -101,16 +117,11 @@ export const SearchSection = forwardRef<SearchSectionHandle, SearchSectionProps>
                     <button
                       type="button"
                       onClick={() => setIp('')}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-dark-text-muted hover:text-dark-text-primary transition-colors"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted transition-colors hover:text-text focus:outline-none focus-visible:ring-2 focus-visible:ring-signal/60"
                       disabled={isLoading}
                       aria-label="Clear input"
                     >
-                      <svg
-                        className="w-5 h-5"
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
-                      >
+                      <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path
                           strokeLinecap="round"
                           strokeLinejoin="round"
@@ -122,9 +133,9 @@ export const SearchSection = forwardRef<SearchSectionHandle, SearchSectionProps>
                   )}
                 </div>
                 {error && (
-                  <div className="mt-2 flex items-center space-x-2 text-sm text-dark-accent-red">
+                  <div className="mt-2 flex items-center space-x-2 font-mono text-sm text-alert">
                     <svg
-                      className="w-4 h-4 flex-shrink-0"
+                      className="h-4 w-4 flex-shrink-0"
                       fill="none"
                       stroke="currentColor"
                       viewBox="0 0 24 24"
@@ -144,12 +155,12 @@ export const SearchSection = forwardRef<SearchSectionHandle, SearchSectionProps>
               <button
                 type="submit"
                 disabled={isLoading}
-                className="btn btn-primary w-full"
+                className="w-full rounded-input border border-signal/40 bg-signal/15 px-4 py-2.5 font-display text-sm font-semibold uppercase tracking-[0.08em] text-signal transition-colors hover:bg-signal/25 focus:outline-none focus-visible:ring-2 focus-visible:ring-signal/60 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {isLoading ? (
                   <span className="flex items-center justify-center">
                     <svg
-                      className="animate-spin -ml-1 mr-3 h-5 w-5 text-white"
+                      className="-ml-1 mr-3 h-5 w-5 animate-spin-slow text-signal"
                       xmlns="http://www.w3.org/2000/svg"
                       fill="none"
                       viewBox="0 0 24 24"
@@ -177,14 +188,16 @@ export const SearchSection = forwardRef<SearchSectionHandle, SearchSectionProps>
             </form>
 
             <div className="mt-6">
-              <p className="text-sm text-dark-text-muted mb-3">Quick Examples:</p>
+              <p className="mb-3 font-mono text-xs uppercase tracking-[0.08em] text-text-muted">
+                Quick Examples
+              </p>
               <div className="flex flex-wrap gap-2">
                 {EXAMPLE_IPS.map((example) => (
                   <button
                     key={example.label}
                     onClick={() => handleExampleClick(example.label)}
                     disabled={isLoading}
-                    className="btn btn-secondary text-sm"
+                    className={CHIP_CLASSES}
                     title={example.description}
                   >
                     {example.label}
@@ -195,14 +208,16 @@ export const SearchSection = forwardRef<SearchSectionHandle, SearchSectionProps>
 
             {searchHistory.length > 0 && (
               <div className="mt-6">
-                <p className="text-sm text-dark-text-muted mb-3">Recent Searches:</p>
+                <p className="mb-3 font-mono text-xs uppercase tracking-[0.08em] text-text-muted">
+                  Recent Searches
+                </p>
                 <div className="flex flex-wrap gap-2">
                   {searchHistory.slice(0, 5).map((historyIp, index) => (
                     <button
                       key={`${historyIp}-${index}`}
                       onClick={() => handleExampleClick(historyIp)}
                       disabled={isLoading}
-                      className="btn btn-secondary text-sm"
+                      className={CHIP_CLASSES}
                     >
                       {historyIp}
                     </button>
@@ -210,7 +225,7 @@ export const SearchSection = forwardRef<SearchSectionHandle, SearchSectionProps>
                 </div>
               </div>
             )}
-          </div>
+          </GlassPanel>
         </div>
       </section>
     );
