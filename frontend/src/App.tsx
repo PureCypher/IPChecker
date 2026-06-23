@@ -17,6 +17,7 @@ import { KeyboardShortcutsHelp } from './components/KeyboardShortcutsHelp';
 import { useStreamingLookup } from './hooks/useStreamingLookup';
 import { useSearchHistory } from './hooks/useSearchHistory';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
+import { Showcase } from './components/glass/Showcase';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -305,6 +306,10 @@ function AppContent() {
 }
 
 export function App() {
+  if (new URLSearchParams(window.location.search).has('showcase')) {
+    return <Showcase />;
+  }
+
   return (
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>

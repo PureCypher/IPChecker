@@ -4,16 +4,25 @@
 
 /* ── Design tokens (space-separated RGB for Tailwind alpha support) ── */
 :root {
-  /* Backgrounds */
+  /* ── Elevated Cyber-Glass tokens (TB-0, spec §2) ── */
+  --void: 7 7 11; /* #07070b — canvas; deeper so glass reads */
+  --glass-rgb: 18 22 34; /* frosted panel base; used at ~0.55 alpha + backdrop-blur */
+  --signal: 0 255 136; /* #00ff88 — clean / primary (UNCHANGED identity) */
+  --scan: 0 212 255; /* #00d4ff — data / scanning / links (UNCHANGED) */
+  --alert: 255 59 92; /* #ff3b5c — malicious (refined) */
+  --amber: 255 182 72; /* #ffb648 — suspicious / stale / timeout */
+  --text: 232 237 244; /* #e8edf4 */
+
+  /* Backgrounds (legacy — kept for existing components) */
   --bg-primary: 10 10 15;
   --bg-card: 18 18 26;
   --bg-card-hover: 26 26 40;
-  --border: 30 30 46;
+  --border: 40 46 64; /* hairline glass edge (refined from 30 30 46) */
 
   /* Text */
   --text-primary: 224 224 224;
   --text-secondary: 160 168 180;
-  --text-muted: 139 145 154;
+  --text-muted: 138 147 166; /* #8a93a6 (refined) */
 
   /* Accents */
   --accent: 0 255 136;
@@ -23,6 +32,11 @@
   --purple: 139 92 246;
 
   /* Hex variants for Leaflet / inline-style contexts */
+  --c-void: #07070b;
+  --c-signal: #00ff88;
+  --c-scan: #00d4ff;
+  --c-alert: #ff3b5c;
+  --c-amber: #ffb648;
   --c-bg-primary: #0a0a0f;
   --c-bg-card: #12121a;
   --c-bg-card-hover: #1a1a28;
@@ -44,7 +58,8 @@
   }
 
   body {
-    @apply bg-dark-bg text-dark-text-primary;
+    background-color: rgb(var(--void));
+    @apply text-dark-text-primary;
     @apply font-sans antialiased;
     font-size: 0.95rem;
     line-height: 1.6;
@@ -81,6 +96,20 @@
   .btn-secondary {
     @apply bg-dark-surface text-dark-text-primary border border-dark-border;
     @apply hover:bg-dark-hover;
+  }
+
+  /* ── Glass surface (Elevated Cyber-Glass, spec §2) ── */
+  .glass {
+    background: rgb(var(--glass-rgb) / 0.55);
+    backdrop-filter: blur(20px) saturate(140%);
+    -webkit-backdrop-filter: blur(20px) saturate(140%);
+    border: 1px solid rgb(var(--signal) / 0.12);
+    border-radius: 16px;
+    box-shadow:
+      0 8px 40px rgb(0 0 0 / 0.4),
+      inset 0 0 0 1px rgb(var(--signal) / 0.08),
+      /* Glass "lip" — lit top edge simulates a frosted glass surface catching ambient light. */
+      inset 0 1px 0 rgb(255 255 255 / 0.06);
   }
 
   /* Card styles */
@@ -258,30 +287,48 @@
   position: relative;
 }
 
+/* Faint grid — raised from 0.015 to 0.05 so backdrop-blur has something to refract. */
 #root::before {
   content: '';
   position: fixed;
   inset: 0;
   background-image:
-    linear-gradient(rgb(var(--accent) / 0.03) 1px, transparent 1px),
-    linear-gradient(90deg, rgb(var(--accent) / 0.03) 1px, transparent 1px);
+    linear-gradient(rgb(var(--signal) / 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(var(--signal) / 0.05) 1px, transparent 1px);
   background-size: 60px 60px;
   pointer-events: none;
   z-index: 0;
   animation: gridScroll 8s linear infinite;
 }
 
+/* ::after is repurposed as the signal bloom (top-left).
+   The scan bloom below is a separate pseudo-element via .void-atmosphere. */
 #root::after {
   content: '';
   position: fixed;
-  top: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 800px;
-  height: 400px;
-  background: radial-gradient(ellipse at center, rgb(var(--accent) / 0.04) 0%, transparent 70%);
+  top: -10%;
+  left: -10%;
+  width: 700px;
+  height: 700px;
+  background: radial-gradient(ellipse at center, rgb(var(--signal) / 0.07) 0%, transparent 65%);
   pointer-events: none;
   z-index: 0;
+  filter: blur(40px);
+}
+
+/* Scan bloom — bottom-right atmospheric depth. Added as a sibling pseudo-element
+   on body so we can use ::before and ::after independently on #root. */
+body::after {
+  content: '';
+  position: fixed;
+  bottom: -10%;
+  right: -10%;
+  width: 700px;
+  height: 700px;
+  background: radial-gradient(ellipse at center, rgb(var(--scan) / 0.07) 0%, transparent 65%);
+  pointer-events: none;
+  z-index: 0;
+  filter: blur(40px);
 }
 
 #root > * {
@@ -292,6 +339,48 @@
 @keyframes gridScroll {
   from { background-position: 0 0, 0 0; }
   to { background-position: 0 60px, 60px 0; }
+}
+
+/* ── Signature motion keyframes (spec §3) ── */
+
+/* radar — slow conic sweep behind the verdict orb (~8s, "live monitoring") */
+@keyframes radar {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* ignite — a provider node pulse as its provider_complete event arrives */
+@keyframes ignite {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgb(var(--scan) / 0.55);
+  }
+  50% {
+    transform: scale(1.18);
+    box-shadow: 0 0 14px 4px rgb(var(--scan) / 0.45);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgb(var(--scan) / 0);
+  }
+}
+
+/* shimmer — skeleton sweep for async/loading states (C1 AI panel, C2 stale) */
+@keyframes shimmer {
+  from { background-position: -150% 0; }
+  to { background-position: 150% 0; }
+}
+
+/* panel-in — glass panel slide-up + fade (spec §2: 400ms) */
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 /* ── Reduced motion ── */
@@ -306,8 +395,21 @@
     animation: none;
   }
 
+  /* Static blooms are fine under reduced-motion; only suppress grid scroll. */
+  body::after {
+    /* bloom is static — no animation to suppress */
+  }
+
   .card-hover:hover {
     transform: none;
+  }
+
+  /* Signature motion fully disabled — render in final state (spec §3, §7) */
+  .animate-radar,
+  .animate-ignite,
+  .animate-shimmer,
+  .animate-panel-in {
+    animation: none !important;
   }
 }
 
