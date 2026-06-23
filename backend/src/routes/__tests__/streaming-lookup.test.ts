@@ -104,15 +104,16 @@ function makeService() {
  * capture raw writes differently: we monkey-patch the ServerResponse prototype
  * temporarily and collect lines written during the request.
  */
-async function collectSseEvents(
+/**
+ * Capture ALL raw writes from the handler (including SSE comment lines like
+ * `:heartbeat\n\n` that are not `data:` events).
+ */
+async function collectRawChunks(
   app: ReturnType<typeof Fastify>,
   url: string
-): Promise<Array<Record<string, unknown>>> {
+): Promise<string[]> {
   const written: string[] = [];
 
-  // NOTE: process-wide prototype patch; safe under vitest's default pool (files concurrent, tests-within-file sequential) because collectSseEvents restores it in finally. Would need rework under --pool=vmThreads (shared module cache).
-  // Patch write on the class level before the request so any ServerResponse
-  // created in the handler sees our collector.
   const { ServerResponse } = await import('node:http');
   const origWrite = ServerResponse.prototype.write;
   ServerResponse.prototype.write = function (chunk: unknown, ...args: unknown[]) {
@@ -127,6 +128,17 @@ async function collectSseEvents(
   } finally {
     ServerResponse.prototype.write = origWrite;
   }
+
+  return written;
+}
+
+async function collectSseEvents(
+  app: ReturnType<typeof Fastify>,
+  url: string
+): Promise<Array<Record<string, unknown>>> {
+  const written = await collectRawChunks(app, url);
+
+  // NOTE: process-wide prototype patch; safe under vitest's default pool (files concurrent, tests-within-file sequential) because collectRawChunks restores it in finally. Would need rework under --pool=vmThreads (shared module cache).
 
   // Parse SSE lines: `data: {...}\n\n`
   return written
@@ -315,5 +327,39 @@ describe('streamingLookupRoutes – cache-hit path', () => {
     expect(types).toContain('lookup_complete');
     expect(types).not.toContain('llm_analysis');
     expect(service.enrichWithLLM).not.toHaveBeenCalled();
+  });
+});
+
+describe('streamingLookupRoutes – heartbeat', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    delete process.env['SSE_HEARTBEAT_MS'];
+  });
+
+  it('writes SSE heartbeats during a slow provider phase', async () => {
+    process.env['SSE_HEARTBEAT_MS'] = '10';
+
+    // Slow queryAll: holds for ~60ms so at least a couple of 10ms heartbeats fire.
+    const { app } = buildApp({
+      getCached: vi.fn(async () => null),
+      getProviderManager: vi.fn(() => ({
+        getProviderCount: vi.fn(() => 1),
+        queryAll: vi.fn(
+          async (_ip: string, _timeout: number, _progress: unknown, _signal: unknown) => {
+            await new Promise((resolve) => setTimeout(resolve, 60));
+            return [{ provider: 'slow', success: true, data: {} }];
+          }
+        ),
+      })),
+    });
+    await app.ready();
+
+    const rawChunks = await collectRawChunks(app, '/lookup/stream?ip=8.8.8.8&includeLLMAnalysis=false');
+    const allText = rawChunks.join('');
+
+    expect(allText).toContain(':heartbeat');
   });
 });

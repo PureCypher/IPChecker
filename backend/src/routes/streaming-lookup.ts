@@ -3,6 +3,7 @@ import type { IpLookupService } from '../services/ip-lookup.js';
 import { validateAndNormalizeIp, isValidationError } from '../utils/ip-validation.js';
 import { apiKeyAuth } from '../middleware/api-key-auth.js';
 import { logger } from '../config/logger.js';
+import { getEnvNumber } from '../utils/helpers.js';
 
 /**
  * Streaming lookup routes (SSE)
@@ -77,11 +78,40 @@ export async function streamingLookupRoutes(
         'X-Accel-Buffering': 'no', // Disable nginx buffering
       });
 
-      // Track client disconnect
+      // Track client disconnect and abort in-flight provider work on close.
       let clientDisconnected = false;
+      const abortController = new AbortController();
       request.raw.on('close', () => {
         clientDisconnected = true;
+        abortController.abort();
       });
+
+      // Heartbeat: sends an SSE comment every SSE_HEARTBEAT_MS (default 15s) so
+      // idle proxies don't close the connection during a slow provider phase.
+      const heartbeatMs = getEnvNumber('SSE_HEARTBEAT_MS', 15000);
+      const heartbeat = setInterval(() => {
+        if (clientDisconnected) return;
+        try {
+          raw.write(':heartbeat\n\n');
+        } catch {
+          clientDisconnected = true;
+        }
+      }, heartbeatMs);
+
+      // Single guarded exit: clears the heartbeat and ends the stream exactly once.
+      let streamEnded = false;
+      const endStream = () => {
+        if (streamEnded) return;
+        streamEnded = true;
+        clearInterval(heartbeat);
+        if (!raw.writableEnded) {
+          try {
+            raw.end();
+          } catch {
+            // ignore — socket may already be gone
+          }
+        }
+      };
 
       /**
        * Write an SSE event to the response stream
@@ -124,7 +154,7 @@ export async function streamingLookupRoutes(
                 sendEvent({ event: 'llm_analysis', data: null });
               }
             }
-            raw.end();
+            endStream();
             return reply.hijack();
           }
         }
@@ -143,7 +173,8 @@ export async function streamingLookupRoutes(
           total,
         });
 
-        // Query all providers with progress callback
+        // Query all providers with progress callback; thread the disconnect signal
+        // so a client close cancels in-flight provider work immediately.
         const providerResults = await providerManager.queryAll(
           ip,
           globalTimeoutMs,
@@ -155,7 +186,8 @@ export async function streamingLookupRoutes(
               index: progressEvent.index,
               total: progressEvent.total,
             });
-          }
+          },
+          abortController.signal
         );
 
         if (clientDisconnected) {
@@ -169,7 +201,7 @@ export async function streamingLookupRoutes(
             event: 'lookup_error',
             error: 'All providers failed or timed out',
           });
-          raw.end();
+          endStream();
           return reply.hijack();
         }
 
@@ -209,7 +241,7 @@ export async function streamingLookupRoutes(
           }
         }
 
-        raw.end();
+        endStream();
         return reply.hijack();
       } catch (error) {
         logger.error({ error, ip }, 'Streaming lookup failed');
@@ -219,8 +251,8 @@ export async function streamingLookupRoutes(
             event: 'lookup_error',
             error: error instanceof Error ? error.message : 'Unknown error',
           });
-          raw.end();
         }
+        endStream();
         return reply.hijack();
       }
     },

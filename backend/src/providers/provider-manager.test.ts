@@ -61,6 +61,41 @@ describe('ProviderManager.queryAll concurrency', () => {
   });
 });
 
+describe('ProviderManager.queryAll external signal', () => {
+  let pm: ProviderManager;
+  beforeEach(() => {
+    process.env.PROVIDER_CONCURRENCY = '16';
+    pm = new ProviderManager();
+  });
+  afterEach(() => {
+    delete process.env.PROVIDER_CONCURRENCY;
+  });
+
+  it('aborts in-flight provider work when an external signal fires', async () => {
+    const aborted: boolean[] = [];
+    const hang = {
+      config: { name: 'hang' },
+      isEnabled: () => true,
+      lookup: (_ip: string, signal: AbortSignal) =>
+        new Promise<ProviderResult>((resolve) => {
+          signal.addEventListener('abort', () => {
+            aborted.push(true);
+            resolve({ provider: 'hang', success: false, latencyMs: 0, error: 'aborted' });
+          });
+        }),
+    };
+    (pm as unknown as { providers: unknown[] }).providers = [hang];
+
+    const external = new AbortController();
+    const promise = pm.queryAll('8.8.8.8', 10000, undefined, external.signal);
+    // Abort after a tick so p-limit has started the task and registered the signal listener.
+    await Promise.resolve();
+    external.abort();
+    await promise;
+    expect(aborted).toContain(true);
+  });
+});
+
 describe('ProviderManager.queryAll deadlines', () => {
   let pm: ProviderManager;
   beforeEach(() => {

@@ -357,6 +357,7 @@ export class ProviderManager {
    * @param ip - Validated and normalized IP address
    * @param globalTimeoutMs - Global timeout for all providers
    * @param onProgress - Optional callback invoked as each provider completes
+   * @param externalSignal - Optional signal (e.g. SSE client disconnect) composed with the global timeout
    */
   async queryAll(
     ip: string,
@@ -367,13 +368,25 @@ export class ProviderManager {
       index: number;
       total: number;
       result: ProviderResult;
-    }) => void
+    }) => void,
+    externalSignal?: AbortSignal
   ): Promise<ProviderResult[]> {
     // Per-request limiter so concurrent lookups don't share slots and ~22
     // independent network-bound providers don't serialize into waves.
     const limiter = pLimit(getEnvNumber('PROVIDER_CONCURRENCY', 16));
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), globalTimeoutMs);
+
+    // Compose an external signal (e.g. SSE client disconnect) with the global timeout.
+    const onExternalAbort = () => controller.abort();
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        controller.abort();
+      } else {
+        externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+      }
+    }
+
     const total = this.providers.length;
     let completedIndex = 0;
 
@@ -429,6 +442,7 @@ export class ProviderManager {
       });
     } finally {
       clearTimeout(timeout);
+      externalSignal?.removeEventListener('abort', onExternalAbort);
     }
   }
 
