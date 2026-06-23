@@ -156,9 +156,13 @@ spec:
             - name: REQUIRE_API_KEY
               value: "false"
             - name: LLM_ENABLED
-              value: "false"
+              value: "true"
             - name: LLM_PROVIDER
-              value: openai
+              value: ollama
+            - name: OLLAMA_URL
+              value: https://ollama.com
+            - name: OLLAMA_MODEL
+              value: minimax-m3:cloud
             # Geofence URL Check — Tor pool service hostnames
             - name: GEOFENCE_TOR_US_HOST
               value: tor-us
