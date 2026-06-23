@@ -82,13 +82,44 @@ export class ApiClient {
   }
 
   /**
+   * Parse an ErrorResponse envelope from a non-ok response, falling back to a
+   * synthetic ApiError when the body is not JSON or lacks the expected fields.
+   */
+  private async toApiError(response: Response): Promise<ApiError> {
+    try {
+      const body: unknown = await response.json();
+      if (
+        body !== null &&
+        typeof body === 'object' &&
+        'error' in body &&
+        typeof (body as Record<string, unknown>).error === 'string'
+      ) {
+        const envelope = body as ErrorResponse;
+        return new ApiError(
+          envelope.error,
+          typeof envelope.code === 'string' ? envelope.code : 'HTTP_ERROR',
+          response.status,
+          envelope
+        );
+      }
+    } catch {
+      // Body was not valid JSON — fall through to synthetic error below.
+    }
+    return new ApiError(
+      `Request failed with status ${response.status}`,
+      'HTTP_ERROR',
+      response.status
+    );
+  }
+
+  /**
    * Get system health
    */
   async getSystemHealth(): Promise<SystemHealth> {
     const response = await this.fetchWithTimeout(`${API_BASE}/health`);
 
     if (!response.ok) {
-      throw new Error('Failed to fetch system health');
+      throw await this.toApiError(response);
     }
 
     return response.json();
@@ -101,7 +132,7 @@ export class ApiClient {
     const response = await this.fetchWithTimeout(`${API_BASE}/v1/providers`);
 
     if (!response.ok) {
-      throw new Error('Failed to fetch provider health');
+      throw await this.toApiError(response);
     }
 
     return response.json();
@@ -116,7 +147,7 @@ export class ApiClient {
     const response = await this.fetchWithTimeout(`${API_BASE}/v1/stats/activity`);
 
     if (!response.ok) {
-      throw new Error('Failed to fetch activity stats');
+      throw await this.toApiError(response);
     }
 
     return response.json();
@@ -134,7 +165,7 @@ export class ApiClient {
     const response = await this.fetchWithTimeout(`${API_BASE}/v1/stats/threats`);
 
     if (!response.ok) {
-      throw new Error('Failed to fetch threat distribution');
+      throw await this.toApiError(response);
     }
 
     return response.json();
@@ -211,7 +242,7 @@ export class ApiClient {
     const response = await this.fetchWithTimeout(`${API_BASE}/v1/stats/providers`);
 
     if (!response.ok) {
-      throw new Error('Failed to fetch provider stats');
+      throw await this.toApiError(response);
     }
 
     return response.json();

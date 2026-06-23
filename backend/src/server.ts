@@ -6,6 +6,8 @@ import fastifyApiReference from '@scalar/fastify-api-reference';
 import { config } from './config/env.js';
 import { buildGlobalRateLimitOptions } from './config/rate-limit.js';
 import { initSentry, captureException, addBreadcrumb } from './config/sentry.js';
+import { getRedisClient } from './utils/redis-client.js';
+import { adminKeyPreHandler } from './middleware/admin-key-auth.js';
 import { IpLookupService } from './services/ip-lookup.js';
 import { lookupRoutes } from './routes/lookup.js';
 import { healthRoutes } from './routes/health.js';
@@ -66,11 +68,31 @@ async function main() {
 
   await fastify.register(cors, {
     origin: corsOrigin,
-    credentials: true,
+    // credentials must only be true when the origin is an explicit allowlist (never with origin:true).
+    // In dev corsOrigin is `true` (reflect-all), so we set credentials to false there to avoid
+    // sending Access-Control-Allow-Credentials alongside a wildcard-equivalent reflection.
+    // In production corsOrigin is either a string[] allowlist or false (disabled), so true is safe.
+    credentials: corsOrigin !== true,
+    methods: config.corsAllowedMethods,
+    allowedHeaders: config.corsAllowedHeaders,
+    maxAge: 86400,
   });
 
   // Rate Limiting (no hard ban; see config/rate-limit.ts)
-  await fastify.register(rateLimit, buildGlobalRateLimitOptions(config));
+  // When rateLimitRedisEnabled, share limits across replicas via the Redis singleton.
+  // A construction error is non-fatal: we log a warning and fall back to in-memory.
+  let rateLimitRedis: import('ioredis').default | undefined;
+  if (config.rateLimitRedisEnabled) {
+    try {
+      rateLimitRedis = getRedisClient();
+    } catch (err) {
+      fastify.log.warn(
+        { err },
+        'Failed to obtain Redis client for rate limiting — falling back to in-memory store'
+      );
+    }
+  }
+  await fastify.register(rateLimit, buildGlobalRateLimitOptions(config, rateLimitRedis));
 
   // Swagger/OpenAPI
   await fastify.register(swagger, {
@@ -160,8 +182,10 @@ async function main() {
       const durationSec =
         Number(process.hrtime.bigint() - startNs) / 1_000_000_000;
 
-      // Normalise the path to avoid high-cardinality label explosion
-      const path = request.routeOptions?.url ?? request.url;
+      // Normalise the path to avoid high-cardinality label explosion.
+      // When routeOptions.url is absent (unmatched / 404 requests), use the constant
+      // 'unmatched' rather than request.url to prevent raw-URL label cardinality blowup.
+      const path = request.routeOptions?.url ?? 'unmatched';
       const method = request.method;
       const status = String(reply.statusCode);
 
@@ -283,8 +307,11 @@ async function main() {
     overallTimeoutMs: config.geofence.overallTimeoutMs,
   });
 
-  // Metrics endpoint (no auth, no prefix — exposed at /metrics)
-  await fastify.register(metricsRoutes);
+  // Metrics endpoint — protected by admin key; no route prefix, exposed at /metrics.
+  await fastify.register(async (scope) => {
+    scope.addHook('preHandler', adminKeyPreHandler);
+    await scope.register(metricsRoutes);
+  });
 
   // Serve static frontend files in production
   if (config.nodeEnv === 'production') {

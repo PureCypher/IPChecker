@@ -76,3 +76,122 @@ describe('ApiClient.reverseDnsBatch — abort vs timeout', () => {
     expect((error as ApiError).status).toBe(408);
   });
 });
+
+// ---------------------------------------------------------------------------
+// ApiError consistency — health / stats endpoints (#41)
+// ---------------------------------------------------------------------------
+
+function makeFetchStub(status: number, body: unknown) {
+  return vi.fn().mockResolvedValue({
+    ok: false,
+    status,
+    json: () => Promise.resolve(body),
+  } as unknown as Response);
+}
+
+describe('ApiClient — non-ok responses throw ApiError (#41)', () => {
+  let client: ApiClient;
+
+  beforeEach(() => {
+    client = new ApiClient();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  describe('getSystemHealth', () => {
+    it('throws ApiError with status when response is not ok (ErrorResponse body)', async () => {
+      vi.stubGlobal(
+        'fetch',
+        makeFetchStub(503, { error: 'Service unavailable', code: 'SERVICE_UNAVAILABLE' })
+      );
+
+      const error = await client.getSystemHealth().catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(ApiError);
+      expect((error as ApiError).status).toBe(503);
+      expect((error as ApiError).code).toBe('SERVICE_UNAVAILABLE');
+      expect((error as ApiError).message).toBe('Service unavailable');
+    });
+
+    it('throws ApiError with HTTP_ERROR code when body has no error field', async () => {
+      vi.stubGlobal('fetch', makeFetchStub(500, { unexpected: 'payload' }));
+
+      const error = await client.getSystemHealth().catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(ApiError);
+      expect((error as ApiError).status).toBe(500);
+      expect((error as ApiError).code).toBe('HTTP_ERROR');
+    });
+
+    it('throws ApiError with HTTP_ERROR code when body is not JSON', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status: 502,
+          json: () => Promise.reject(new SyntaxError('Unexpected token')),
+        } as unknown as Response)
+      );
+
+      const error = await client.getSystemHealth().catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(ApiError);
+      expect((error as ApiError).status).toBe(502);
+      expect((error as ApiError).code).toBe('HTTP_ERROR');
+    });
+  });
+
+  describe('getProvidersHealth', () => {
+    it('throws ApiError carrying the response status on non-ok', async () => {
+      vi.stubGlobal(
+        'fetch',
+        makeFetchStub(404, { error: 'Not found', code: 'NOT_FOUND' })
+      );
+
+      const error = await client.getProvidersHealth().catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(ApiError);
+      expect((error as ApiError).status).toBe(404);
+      expect((error as ApiError).code).toBe('NOT_FOUND');
+    });
+  });
+
+  describe('getProviderStats', () => {
+    it('throws ApiError carrying the response status on non-ok', async () => {
+      vi.stubGlobal(
+        'fetch',
+        makeFetchStub(401, { error: 'Unauthorized', code: 'UNAUTHORIZED' })
+      );
+
+      const error = await client.getProviderStats().catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(ApiError);
+      expect((error as ApiError).status).toBe(401);
+      expect((error as ApiError).code).toBe('UNAUTHORIZED');
+    });
+  });
+
+  describe('getActivityStats', () => {
+    it('throws ApiError on non-ok response', async () => {
+      vi.stubGlobal('fetch', makeFetchStub(500, { error: 'Internal error', code: 'INTERNAL' }));
+
+      const error = await client.getActivityStats().catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(ApiError);
+      expect((error as ApiError).status).toBe(500);
+    });
+  });
+
+  describe('getThreatDistribution', () => {
+    it('throws ApiError on non-ok response', async () => {
+      vi.stubGlobal('fetch', makeFetchStub(503, { error: 'Unavailable', code: 'UNAVAILABLE' }));
+
+      const error = await client.getThreatDistribution().catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(ApiError);
+      expect((error as ApiError).status).toBe(503);
+    });
+  });
+});

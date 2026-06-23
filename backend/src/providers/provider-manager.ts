@@ -3,6 +3,7 @@ import type { ProviderConfig, ProviderResult } from '@ipintel/shared';
 import { providerRegistry } from './registry.js';
 import { getEnvNumber } from '../utils/helpers.js';
 import { logger } from '../config/logger.js';
+import { config } from '../config/env.js';
 import pLimit from 'p-limit';
 
 /**
@@ -288,7 +289,7 @@ export class ProviderManager {
         name: 'proxycheck.io',
         enabled: true, // Works without key (limited features)
         apiKey: process.env.PROXYCHECK_KEY, // Optional for enhanced features
-        baseUrl: 'https://proxycheck.io/v2',
+        baseUrl: config.proxycheckBaseUrl, // configurable via PROXYCHECK_BASE_URL (#4)
         timeoutMs,
         retries,
         retryDelayMs,

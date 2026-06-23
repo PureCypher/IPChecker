@@ -12,8 +12,9 @@ export class ProxyCheckProvider extends BaseProvider {
     ip: string,
     signal: AbortSignal
   ): Promise<Partial<ProviderResult>> {
-    // Build URL with optional API key
-    const baseUrl = 'https://proxycheck.io/v2';
+    // Build URL with optional API key; prefer config.baseUrl so the base URL
+    // is configurable via PROXYCHECK_BASE_URL without touching source (#4).
+    const baseUrl = this.config.baseUrl ?? 'https://proxycheck.io/v2';
     const params = new URLSearchParams({
       vpn: '1',
       asn: '1',
