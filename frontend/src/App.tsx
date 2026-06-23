@@ -5,15 +5,21 @@ import { Header } from './components/Header';
 import { SearchSection } from './components/SearchSection';
 import type { SearchSectionHandle } from './components/SearchSection';
 import { ResultsSection } from './components/ResultsSection';
-import { LookupProgress } from './components/LookupProgress';
+import { VerdictCard } from './components/VerdictCard';
 import { BulkLookup } from './components/BulkLookup';
 import { Dashboard } from './components/Dashboard';
 import { ComparisonView } from './components/ComparisonView';
+import { WhoisPanel } from './components/WhoisPanel';
+import { ReverseDnsPanel } from './components/ReverseDns/ReverseDnsPanel';
+import { GeofencePanel } from './components/Geofence/GeofencePanel';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { KeyboardShortcutsHelp } from './components/KeyboardShortcutsHelp';
 import { useStreamingLookup } from './hooks/useStreamingLookup';
 import { useSearchHistory } from './hooks/useSearchHistory';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
+import { Showcase } from './components/glass/Showcase';
+import { PillNav } from './components/glass/PillNav';
+import { StatusBadge } from './components/glass/StatusBadge';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -24,7 +30,7 @@ const queryClient = new QueryClient({
   },
 });
 
-type TabType = 'lookup' | 'bulk' | 'compare' | 'dashboard';
+type TabType = 'lookup' | 'bulk' | 'compare' | 'whois' | 'reverseDns' | 'geofence' | 'dashboard';
 
 function AppContent() {
   const [activeTab, setActiveTab] = useState<TabType>('lookup');
@@ -118,6 +124,33 @@ function AppContent() {
       ),
     },
     {
+      id: 'whois',
+      label: 'WHOIS',
+      icon: (
+        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9" />
+        </svg>
+      ),
+    },
+    {
+      id: 'reverseDns',
+      label: 'Reverse DNS',
+      icon: (
+        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
+        </svg>
+      ),
+    },
+    {
+      id: 'geofence',
+      label: 'Geofence',
+      icon: (
+        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 2a10 10 0 100 20 10 10 0 000-20zm0 0v20m10-10H2" />
+        </svg>
+      ),
+    },
+    {
       id: 'dashboard',
       label: 'Dashboard',
       icon: (
@@ -129,25 +162,25 @@ function AppContent() {
   ];
 
   return (
-    <div className="min-h-screen bg-dark-bg">
+    <div className="min-h-screen bg-void">
       <Toaster
         position="top-right"
         toastOptions={{
           style: {
-            background: '#12121a',
-            color: '#e0e0e0',
-            border: '1px solid #1e1e2e',
+            background: 'rgb(var(--glass-rgb))',
+            color: 'rgb(var(--text))',
+            border: '1px solid rgb(var(--border))',
           },
           success: {
             iconTheme: {
-              primary: '#00ff88',
-              secondary: '#12121a',
+              primary: 'rgb(var(--signal))',
+              secondary: 'rgb(var(--glass-rgb))',
             },
           },
           error: {
             iconTheme: {
-              primary: '#ff4444',
-              secondary: '#12121a',
+              primary: 'rgb(var(--alert))',
+              secondary: 'rgb(var(--glass-rgb))',
             },
           },
         }}
@@ -155,26 +188,14 @@ function AppContent() {
       <Header />
 
       {/* Tab Navigation */}
-      <nav className="border-b border-dark-border bg-dark-surface/30">
-        <div className="container mx-auto px-4">
-          <div className="flex space-x-1">
-            {tabs.map((tab) => (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={`flex items-center space-x-2 px-4 py-3 text-sm font-medium transition-colors border-b-2 -mb-px ${
-                  activeTab === tab.id
-                    ? 'text-dark-accent-blue border-dark-accent-blue'
-                    : 'text-dark-text-muted border-transparent hover:text-dark-text-secondary hover:border-dark-border'
-                }`}
-              >
-                {tab.icon}
-                <span>{tab.label}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      </nav>
+      <div className="container mx-auto px-4 py-4">
+        <PillNav
+          tabs={tabs.map((t) => ({ id: t.id, label: t.label, icon: t.icon }))}
+          activeId={activeTab}
+          onChange={(id) => setActiveTab(id as TabType)}
+          ariaLabel="Primary navigation"
+        />
+      </div>
 
       <main className="pb-12">
         {activeTab === 'lookup' && (
@@ -185,16 +206,25 @@ function AppContent() {
               isLoading={isLoading}
               searchHistory={history.map(item => item.ip)}
             />
-            {isLoading ? (
-              <LookupProgress
-                progress={streaming.progress}
-                total={streaming.total}
-                completedProviders={streaming.completedProviders}
-                onCancel={streaming.cancel}
-              />
-            ) : (
-              <ResultsSection result={streaming.result} error={streaming.error} />
+            {(streaming.isStreaming || streaming.result) && (
+              <div className="container mx-auto px-4 pt-2">
+                <div className="mx-auto max-w-2xl">
+                  <VerdictCard
+                    result={streaming.result}
+                    progress={streaming.progress}
+                    total={streaming.total}
+                    completedProviders={streaming.completedProviders}
+                    isStreaming={streaming.isStreaming}
+                    fromCache={streaming.fromCache}
+                  />
+                </div>
+              </div>
             )}
+            <ResultsSection
+              result={streaming.result}
+              error={streaming.error}
+              llmStatus={streaming.llmStatus}
+            />
           </>
         )}
 
@@ -214,6 +244,30 @@ function AppContent() {
           </div>
         )}
 
+        {activeTab === 'whois' && (
+          <div className="container mx-auto px-4 py-8">
+            <div className="max-w-4xl mx-auto">
+              <WhoisPanel />
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'reverseDns' && (
+          <div className="container mx-auto px-4 py-8">
+            <div className="max-w-6xl mx-auto">
+              <ReverseDnsPanel />
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'geofence' && (
+          <div className="container mx-auto px-4 py-8">
+            <div className="max-w-6xl mx-auto">
+              <GeofencePanel />
+            </div>
+          </div>
+        )}
+
         {activeTab === 'dashboard' && (
           <div className="container mx-auto px-4 py-8">
             <Dashboard />
@@ -221,23 +275,20 @@ function AppContent() {
         )}
       </main>
 
-      <footer className="border-t border-dark-border">
+      <footer className="border-t border-border">
         <div className="container mx-auto px-4 py-6">
-          <div className="flex flex-col md:flex-row items-center justify-between text-sm text-dark-text-muted">
+          <div className="flex flex-col md:flex-row items-center justify-between text-sm text-text-muted">
             <div className="flex items-center space-x-4">
               <a
                 href="/api/docs"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="hover:text-dark-accent-blue transition-colors"
+                className="hover:text-signal transition-colors"
               >
                 API Documentation
               </a>
-              <span className="text-dark-border">|</span>
-              <span className="flex items-center space-x-1">
-                <span className="w-2 h-2 rounded-full bg-dark-accent-green animate-pulse" />
-                <span>AI-Powered</span>
-              </span>
+              <span className="text-border" aria-hidden="true">|</span>
+              <StatusBadge variant="live" label="AI-Powered" />
             </div>
             <div className="flex items-center space-x-4 mt-2 md:mt-0">
               <span>Build: v2.0.0 | Multi-Provider Intelligence + Ollama AI</span>
@@ -251,6 +302,10 @@ function AppContent() {
 }
 
 export function App() {
+  if (new URLSearchParams(window.location.search).has('showcase')) {
+    return <Showcase />;
+  }
+
   return (
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>

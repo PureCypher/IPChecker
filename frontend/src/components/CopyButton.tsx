@@ -22,7 +22,8 @@ export function CopyButton({ text, onCopy, label }: CopyButtonProps) {
   return (
     <button
       onClick={handleCopy}
-      className="inline-flex items-center space-x-1 text-sm text-dark-accent-blue hover:text-blue-400 transition-colors"
+      className="inline-flex items-center space-x-1 text-sm text-scan hover:text-signal transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-signal/60"
+      aria-label={`Copy ${label ?? 'text'}`}
       title={`Copy ${label || 'text'}`}
     >
       {copied ? (

@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
 import type { BulkLookupResponse } from '@ipintel/shared';
+import { GlassPanel } from './glass/GlassPanel.js';
+import { BulkResultsPanel } from './BulkResultsPanel.js';
 
 interface BulkLookupProps {
   onResultSelect: (ip: string) => void;
@@ -17,18 +19,12 @@ export function BulkLookup({ onResultSelect }: BulkLookupProps) {
       const response = await fetch('/api/v1/lookup/bulk', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ips,
-          forceRefresh: false,
-          includeLLMAnalysis: includeAI,
-        }),
+        body: JSON.stringify({ ips, forceRefresh: false, includeLLMAnalysis: includeAI }),
       });
-
       if (!response.ok) {
         const error = await response.json();
         throw new Error(error.error || 'Bulk lookup failed');
       }
-
       return response.json() as Promise<BulkLookupResponse>;
     },
     onSuccess: (data) => {
@@ -42,42 +38,17 @@ export function BulkLookup({ onResultSelect }: BulkLookupProps) {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-
-    // Parse IPs from text (one per line, comma-separated, or space-separated)
     const ips = ipText
       .split(/[\n,\s]+/)
       .map((ip) => ip.trim())
       .filter((ip) => ip.length > 0);
-
-    if (ips.length === 0) {
-      toast.error('Please enter at least one IP address');
-      return;
-    }
-
-    if (ips.length > 100) {
-      toast.error('Maximum 100 IPs per request');
-      return;
-    }
-
+    if (ips.length === 0) { toast.error('Please enter at least one IP address'); return; }
+    if (ips.length > 100) { toast.error('Maximum 100 IPs per request'); return; }
     bulkLookupMutation.mutate(ips);
-  };
-
-  const getRiskColor = (riskLevel?: string) => {
-    switch (riskLevel) {
-      case 'high':
-        return 'text-dark-accent-red';
-      case 'medium':
-        return 'text-dark-accent-yellow';
-      case 'low':
-        return 'text-dark-accent-green';
-      default:
-        return 'text-dark-text-muted';
-    }
   };
 
   const exportResults = (format: 'json' | 'csv') => {
     if (!results) return;
-
     let content: string;
     let filename: string;
     let mimeType: string;
@@ -87,13 +58,11 @@ export function BulkLookup({ onResultSelect }: BulkLookupProps) {
       filename = `bulk-lookup-${Date.now()}.json`;
       mimeType = 'application/json';
     } else {
-      // CSV format
       const headers = ['IP', 'Status', 'Country', 'City', 'ASN', 'Org', 'Risk Level', 'Abuse Score', 'Error'];
       const rows = results.results.map((r) => {
         if (r.success && r.data) {
           return [
-            r.ip,
-            'Success',
+            r.ip, 'Success',
             r.data.location?.country || '',
             r.data.location?.city || '',
             r.data.asn || '',
@@ -105,7 +74,6 @@ export function BulkLookup({ onResultSelect }: BulkLookupProps) {
         }
         return [r.ip, 'Failed', '', '', '', '', '', '', r.error || ''];
       });
-
       content = [headers.join(','), ...rows.map((r) => r.map((c) => `"${c}"`).join(','))].join('\n');
       filename = `bulk-lookup-${Date.now()}.csv`;
       mimeType = 'text/csv';
@@ -120,168 +88,128 @@ export function BulkLookup({ onResultSelect }: BulkLookupProps) {
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-
     toast.success(`Exported ${results.results.length} results as ${format.toUpperCase()}`);
   };
 
   return (
-    <div className="card fade-in">
-      <h3 className="text-xl font-semibold mb-4 text-dark-text-primary flex items-center space-x-2">
-        <svg className="w-6 h-6 text-dark-accent-blue" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 10h16M4 14h16M4 18h16" />
-        </svg>
-        <span>Bulk IP Lookup</span>
-      </h3>
+    <div className="space-y-6 animate-panel-in">
+      {/* Input panel */}
+      <GlassPanel accent="scan" className="p-6">
+        <p className="section-heading mb-1">Bulk</p>
+        <h3 className="font-display text-xl font-semibold text-text flex items-center gap-2 mb-5 mt-1">
+          <svg
+            className="w-5 h-5 text-scan"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 10h16M4 14h16M4 18h16" />
+          </svg>
+          Bulk IP Lookup
+        </h3>
 
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <div>
-          <label className="block text-sm text-dark-text-secondary mb-2">
-            Enter IP addresses (one per line, comma or space separated)
-          </label>
-          <textarea
-            value={ipText}
-            onChange={(e) => setIpText(e.target.value)}
-            className="input min-h-[120px] font-mono text-sm"
-            placeholder="8.8.8.8&#10;1.1.1.1&#10;208.67.222.222"
-            disabled={bulkLookupMutation.isPending}
-          />
-        </div>
-
-        <div className="flex items-center space-x-4">
-          <label className="flex items-center space-x-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={includeAI}
-              onChange={(e) => setIncludeAI(e.target.checked)}
-              className="w-4 h-4 rounded border-dark-border bg-dark-surface text-dark-accent-blue focus:ring-dark-accent-blue"
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="section-heading mb-1 block" htmlFor="bulk-ip-textarea">
+              IP addresses
+            </label>
+            <p className="font-sans text-xs text-text-muted mb-2">
+              One per line, comma or space separated
+            </p>
+            <textarea
+              id="bulk-ip-textarea"
+              value={ipText}
+              onChange={(e) => setIpText(e.target.value)}
+              className="w-full min-h-[120px] font-mono text-sm bg-void border border-border rounded-input px-3 py-2 text-text placeholder:text-text-muted resize-y focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/50 focus-visible:border-signal/50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              placeholder={'8.8.8.8\n1.1.1.1\n208.67.222.222'}
               disabled={bulkLookupMutation.isPending}
             />
-            <span className="text-sm text-dark-text-secondary">Include AI analysis (slower)</span>
-          </label>
-        </div>
+          </div>
 
-        <button
-          type="submit"
-          disabled={bulkLookupMutation.isPending || !ipText.trim()}
-          className="btn btn-primary w-full"
-        >
-          {bulkLookupMutation.isPending ? (
-            <span className="flex items-center justify-center">
-              <svg className="animate-spin -ml-1 mr-3 h-5 w-5 text-white" fill="none" viewBox="0 0 24 24">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+          {/* AI analysis toggle */}
+          <label className="flex items-center gap-3 cursor-pointer select-none group">
+            <span className="relative flex-shrink-0 w-4 h-4">
+              <input
+                type="checkbox"
+                checked={includeAI}
+                onChange={(e) => setIncludeAI(e.target.checked)}
+                className="peer absolute inset-0 opacity-0 w-4 h-4 cursor-pointer"
+                disabled={bulkLookupMutation.isPending}
+              />
+              <span
+                aria-hidden="true"
+                className="absolute inset-0 rounded border border-border bg-void peer-checked:bg-signal/10 peer-checked:border-signal/50 peer-focus-visible:ring-2 peer-focus-visible:ring-signal/50 transition-colors"
+              />
+              <svg
+                aria-hidden="true"
+                className="absolute inset-0 w-4 h-4 text-signal opacity-0 peer-checked:opacity-100 transition-opacity"
+                viewBox="0 0 16 16"
+                fill="currentColor"
+              >
+                <path d="M12.207 4.793a1 1 0 010 1.414l-5 5a1 1 0 01-1.414 0l-2-2a1 1 0 011.414-1.414L6.5 9.086l4.293-4.293a1 1 0 011.414 0z" />
               </svg>
-              Processing...
             </span>
-          ) : (
-            'Lookup IPs'
-          )}
-        </button>
-      </form>
+            <span className="font-mono text-sm text-text-muted group-hover:text-text transition-colors">
+              Include AI analysis <span className="text-amber">(slower)</span>
+            </span>
+          </label>
+
+          {/* Submit */}
+          <button
+            type="submit"
+            disabled={bulkLookupMutation.isPending || !ipText.trim()}
+            className="w-full flex items-center justify-center gap-2 rounded-input border border-signal/30 bg-signal/10 px-4 py-2.5 font-mono text-sm text-signal hover:bg-signal/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+          >
+            {bulkLookupMutation.isPending ? (
+              <>
+                <svg className="animate-spin h-4 w-4" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                  <path
+                    className="opacity-75"
+                    fill="currentColor"
+                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                  />
+                </svg>
+                Processing...
+              </>
+            ) : (
+              'Lookup IPs'
+            )}
+          </button>
+        </form>
+      </GlassPanel>
 
       {/* Results */}
       {results && (
-        <div className="mt-6 pt-6 border-t border-dark-border">
-          {/* Summary */}
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center space-x-4 text-sm">
-              <span className="text-dark-text-secondary">
-                Total: <span className="font-bold text-dark-text-primary">{results.summary.total}</span>
-              </span>
-              <span className="text-dark-accent-green">
-                Success: {results.summary.successful}
-              </span>
-              <span className="text-dark-accent-red">
-                Failed: {results.summary.failed}
-              </span>
-              <span className="text-dark-text-muted">
-                {results.summary.processingTimeMs}ms
-              </span>
-            </div>
-            <div className="flex space-x-2">
-              <button
-                onClick={() => exportResults('json')}
-                className="btn btn-secondary text-xs"
-              >
-                Export JSON
-              </button>
-              <button
-                onClick={() => exportResults('csv')}
-                className="btn btn-secondary text-xs"
-              >
-                Export CSV
-              </button>
-            </div>
-          </div>
+        <BulkResultsPanel
+          results={results}
+          onResultSelect={onResultSelect}
+          onExport={exportResults}
+        />
+      )}
 
-          {/* Results table */}
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-dark-text-muted border-b border-dark-border">
-                  <th className="text-left py-2 pr-4">IP</th>
-                  <th className="text-left py-2 pr-4">Location</th>
-                  <th className="text-left py-2 pr-4">Organization</th>
-                  <th className="text-left py-2 pr-4">Risk</th>
-                  <th className="text-left py-2">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {results.results.map((result, index) => (
-                  <tr
-                    key={`${result.ip}-${index}`}
-                    className="border-b border-dark-border/50 hover:bg-dark-hover transition-colors"
-                  >
-                    <td className="py-3 pr-4 font-mono">
-                      {result.success ? (
-                        <span className="text-dark-text-primary">{result.ip}</span>
-                      ) : (
-                        <span className="text-dark-accent-red">{result.ip}</span>
-                      )}
-                    </td>
-                    <td className="py-3 pr-4">
-                      {result.success && result.data?.location ? (
-                        <span className="text-dark-text-secondary">
-                          {[result.data.location.city, result.data.location.country]
-                            .filter(Boolean)
-                            .join(', ') || 'Unknown'}
-                        </span>
-                      ) : (
-                        <span className="text-dark-text-muted">-</span>
-                      )}
-                    </td>
-                    <td className="py-3 pr-4">
-                      <span className="text-dark-text-secondary truncate max-w-[200px] block">
-                        {result.success && result.data?.org ? result.data.org : '-'}
-                      </span>
-                    </td>
-                    <td className="py-3 pr-4">
-                      {result.success && result.data?.threat?.riskLevel ? (
-                        <span className={`font-medium ${getRiskColor(result.data.threat.riskLevel)}`}>
-                          {result.data.threat.riskLevel.toUpperCase()}
-                        </span>
-                      ) : result.error ? (
-                        <span className="text-dark-accent-red text-xs">{result.error}</span>
-                      ) : (
-                        <span className="text-dark-text-muted">-</span>
-                      )}
-                    </td>
-                    <td className="py-3">
-                      {result.success && (
-                        <button
-                          onClick={() => onResultSelect(result.ip)}
-                          className="text-dark-accent-blue hover:underline text-xs"
-                        >
-                          View Details
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+      {/* Error state */}
+      {bulkLookupMutation.isError && !results && (
+        <GlassPanel accent="alert" className="p-4 flex items-center gap-3">
+          <svg
+            className="w-5 h-5 text-alert flex-shrink-0"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2}
+              d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"
+            />
+          </svg>
+          <span className="font-mono text-sm text-alert">
+            {bulkLookupMutation.error?.message ?? 'Lookup failed'}
+          </span>
+        </GlassPanel>
       )}
     </div>
   );

@@ -6,6 +6,7 @@ import type {
 import type { Provider } from '../types/provider.js';
 import { CircuitBreaker } from '../utils/circuit-breaker.js';
 import { retry } from '../utils/helpers.js';
+import { ProviderHttpError } from './provider-error.js';
 import { getEnvNumber } from '../utils/helpers.js';
 import { captureException } from '../config/sentry.js';
 import { metrics } from '../utils/metrics.js';
@@ -50,6 +51,9 @@ export abstract class BaseProvider implements Provider {
             retries: this.config.retries,
             delayMs: this.config.retryDelayMs,
             signal,
+            // Plain errors (no ProviderHttpError) default to retryable, preserving prior behavior.
+            isRetryable: (error) =>
+              error instanceof ProviderHttpError ? error.retryable : true,
           }
         );
       });

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -103,9 +103,10 @@ describe('App', () => {
   it('displays all three navigation tabs', () => {
     render(<App />);
 
-    expect(screen.getByText('IP Lookup')).toBeInTheDocument();
-    expect(screen.getByText('Bulk Lookup')).toBeInTheDocument();
-    expect(screen.getByText('Dashboard')).toBeInTheDocument();
+    const nav = screen.getByRole('tablist');
+    expect(within(nav).getByText('IP Lookup')).toBeInTheDocument();
+    expect(within(nav).getByText('Bulk Lookup')).toBeInTheDocument();
+    expect(within(nav).getByText('Dashboard')).toBeInTheDocument();
   });
 
   // ─── Tab Navigation ───────────────────────────────────────────
@@ -140,7 +141,7 @@ describe('App', () => {
     expect(screen.queryByText('Lookup IP Address')).not.toBeInTheDocument();
 
     // Navigate back
-    await user.click(screen.getByText('IP Lookup'));
+    await user.click(within(screen.getByRole('tablist')).getByText('IP Lookup'));
     expect(screen.getByText('Lookup IP Address')).toBeInTheDocument();
   });
 
@@ -156,6 +157,9 @@ describe('App', () => {
   it('renders the AI-Powered badge in the footer', () => {
     render(<App />);
 
-    expect(screen.getByText('AI-Powered')).toBeInTheDocument();
+    // The TB-1 restyle also renders an "AI-Powered" status badge elsewhere,
+    // so scope the assertion to the footer (contentinfo) landmark.
+    const footer = screen.getByRole('contentinfo');
+    expect(within(footer).getByText('AI-Powered')).toBeInTheDocument();
   });
 });

@@ -45,7 +45,7 @@ describe('SearchSection', () => {
       />
     );
 
-    expect(screen.getByText('Recent Searches:')).toBeInTheDocument();
+    expect(screen.getByText('Recent Searches')).toBeInTheDocument();
     expect(screen.getByText('1.2.3.4')).toBeInTheDocument();
     expect(screen.getByText('5.6.7.8')).toBeInTheDocument();
   });
@@ -53,7 +53,7 @@ describe('SearchSection', () => {
   it('does not render search history section when history is empty', () => {
     render(<SearchSection {...defaultProps} />);
 
-    expect(screen.queryByText('Recent Searches:')).not.toBeInTheDocument();
+    expect(screen.queryByText('Recent Searches')).not.toBeInTheDocument();
   });
 
   // ─── Form Submission & Validation ─────────────────────────────

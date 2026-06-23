@@ -22,6 +22,7 @@ export const ProviderResultSchema = z.object({
   success: z.boolean(),
   latencyMs: z.number(),
   error: z.string().optional(),
+  timedOut: z.boolean().optional(),
 
   // Normalized fields
   asn: z.string().nullable().optional(),
@@ -345,6 +346,77 @@ export const SystemHealthSchema = z.object({
 export type SystemHealth = z.infer<typeof SystemHealthSchema>;
 
 // ═════════════════════════════════════════════════════
+// WHOIS Lookup Types
+// ═════════════════════════════════════════════════════
+
+export const WhoisLlmAnalysisSchema = z.object({
+  summary: z.string(),
+  registrationFlags: z.array(z.string()),
+  ownershipContext: z.string(),
+  socRelevance: z.string(),
+  confidence: z.enum(['high', 'medium', 'low']),
+  analysedAt: z.string(),
+});
+
+export type WhoisLlmAnalysis = z.infer<typeof WhoisLlmAnalysisSchema>;
+
+export const WhoisResponseSchema = z.object({
+  target: z.string(),
+  whoisData: z.record(z.union([z.string(), z.array(z.string())])).nullable(),
+  rawWhois: z.string(),
+  llmAnalysis: WhoisLlmAnalysisSchema.nullable(),
+  whoisError: z.string().optional(),
+  llmError: z.string().optional(),
+  cached: z.boolean(),
+  cachedAt: z.string().nullable(),
+});
+
+export type WhoisResponse = z.infer<typeof WhoisResponseSchema>;
+
+// ═════════════════════════════════════════════════════
+// Reverse DNS Lookup Types
+// ═════════════════════════════════════════════════════
+
+export const ReverseDnsResultSchema = z.object({
+  ip: z.string(),
+  hostnames: z.array(z.string()).nullable(),
+  primaryHostname: z.string().nullable(),
+  forwardConfirmed: z.boolean(),
+  forwardResolvedIps: z.array(z.string()).nullable(),
+  status: z.enum(['resolved', 'no_record', 'timeout', 'error']),
+  error: z.string().optional(),
+  responseTimeMs: z.number(),
+  cached: z.boolean(),
+});
+
+export type ReverseDnsResult = z.infer<typeof ReverseDnsResultSchema>;
+
+export const ReverseDnsSummarySchema = z.object({
+  total: z.number(),
+  resolved: z.number(),
+  noRecord: z.number(),
+  timedOut: z.number(),
+  errored: z.number(),
+  cached: z.number(),
+  processingTimeMs: z.number(),
+});
+
+export type ReverseDnsSummary = z.infer<typeof ReverseDnsSummarySchema>;
+
+export const ReverseDnsRequestSchema = z.object({
+  ips: z.array(z.string()).min(1).max(50000),
+});
+
+export type ReverseDnsRequest = z.infer<typeof ReverseDnsRequestSchema>;
+
+export const ReverseDnsResponseSchema = z.object({
+  results: z.array(ReverseDnsResultSchema),
+  summary: ReverseDnsSummarySchema,
+});
+
+export type ReverseDnsResponse = z.infer<typeof ReverseDnsResponseSchema>;
+
+// ═════════════════════════════════════════════════════
 // Validation Error Types
 // ═════════════════════════════════════════════════════
 
@@ -360,3 +432,59 @@ export interface ValidationError {
   message: string;
   field?: string;
 }
+
+// ═════════════════════════════════════════════════════
+// Geofence URL Check Types
+// ═════════════════════════════════════════════════════
+
+export const GeofenceRegionSchema = z.object({
+  code: z.string().length(2),
+  name: z.string(),
+  healthy: z.boolean(),
+});
+export type GeofenceRegion = z.infer<typeof GeofenceRegionSchema>;
+
+export const GeofenceRequestSchema = z.object({
+  url: z.string().url().max(2048),
+  regions: z.array(z.string().length(2)).max(20).optional(),
+});
+export type GeofenceRequest = z.infer<typeof GeofenceRequestSchema>;
+
+export const GeofenceRedirectHopSchema = z.object({
+  status: z.number(),
+  url: z.string(),
+  location: z.string().optional(),
+});
+export type GeofenceRedirectHop = z.infer<typeof GeofenceRedirectHopSchema>;
+
+export const GeofenceFetchResultSchema = z.object({
+  region: z.string(),
+  ok: z.boolean(),
+  status: z.number().nullable(),
+  finalUrl: z.string().nullable(),
+  redirectChain: z.array(GeofenceRedirectHopSchema),
+  headers: z.record(z.string()).nullable(),
+  bodyHash: z.string().nullable(),
+  bodySnippet: z.string().nullable(),
+  bodyTruncated: z.boolean(),
+  ttfbMs: z.number().nullable(),
+  torBlockHeuristic: z.boolean(),
+  error: z.string().nullable(),
+});
+export type GeofenceFetchResult = z.infer<typeof GeofenceFetchResultSchema>;
+
+export const GeofenceDivergenceSignalSchema = z.enum([
+  'redirect',
+  'status',
+  'content-hash',
+  'block-page',
+]);
+export type GeofenceDivergenceSignal = z.infer<typeof GeofenceDivergenceSignalSchema>;
+
+export const GeofenceVerdictSchema = z.object({
+  verdict: z.enum(['geofenced', 'not_geofenced', 'inconclusive']),
+  reason: z.string(),
+  divergencePerRegion: z.record(z.array(GeofenceDivergenceSignalSchema)),
+  torBlockedRegions: z.array(z.string()),
+});
+export type GeofenceVerdict = z.infer<typeof GeofenceVerdictSchema>;

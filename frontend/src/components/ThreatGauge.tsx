@@ -1,4 +1,5 @@
 import { PieChart, Pie, Cell, ResponsiveContainer } from 'recharts';
+import { chartTheme, threatColor } from '../lib/chart-theme.js';
 
 interface ThreatGaugeProps {
   score: number;
@@ -6,23 +7,11 @@ interface ThreatGaugeProps {
 }
 
 export function ThreatGauge({ score, riskLevel }: ThreatGaugeProps) {
-  const getColor = (level?: string) => {
-    switch (level) {
-      case 'high':
-        return '#ff4444';
-      case 'medium':
-        return '#ffb400';
-      case 'low':
-        return '#00ff88';
-      default:
-        return '#00d4ff';
-    }
-  };
+  const color = riskLevel ? threatColor[riskLevel] : chartTheme.scan;
 
-  const color = getColor(riskLevel);
   const data = [
     { value: score, fill: color },
-    { value: 100 - score, fill: '#1e1e2e' },
+    { value: 100 - score, fill: chartTheme.track },
   ];
 
   return (
@@ -47,8 +36,8 @@ export function ThreatGauge({ score, riskLevel }: ThreatGaugeProps) {
         </PieChart>
       </ResponsiveContainer>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <div className="text-3xl font-bold text-dark-text-primary">{score}</div>
-        <div className="text-xs text-dark-text-muted">/ 100</div>
+        <div className="text-3xl font-display font-bold text-text">{score}</div>
+        <div className="text-xs font-mono text-text-muted">/ 100</div>
       </div>
     </div>
   );

@@ -7,7 +7,6 @@ import { generateRequestId } from '../utils/helpers.js';
 import { apiKeyAuth } from '../middleware/api-key-auth.js';
 import { expandCidr } from '../utils/cidr.js';
 import {
-  CorrelatedIpRecordJsonSchema,
   BulkLookupResponseJsonSchema,
   ErrorResponseJsonSchema,
 } from '../utils/schema-converter.js';
@@ -252,20 +251,8 @@ export async function lookupRoutes(
           },
         },
       },
-      response: {
-        200: {
-          description: 'IP information found',
-          ...CorrelatedIpRecordJsonSchema,
-        },
-        400: {
-          description: 'Invalid IP address or hostname',
-          ...ErrorResponseJsonSchema,
-        },
-        503: {
-          description: 'All providers failed',
-          ...ErrorResponseJsonSchema,
-        },
-      },
+      // Response schema omitted to avoid fast-json-stringify stripping llmAnalysis
+      // TODO: Fix CorrelatedIpRecordJsonSchema to match actual response shape
     },
     handler: async (request, reply) => {
       const requestId = generateRequestId();

@@ -31,6 +31,7 @@ model IpRecord {
   threat    Json     // { abuseScore, riskLevel, lastReported }
   providers Json     // Array of ProviderResult
   conflicts Json?    // Array of ConflictReport (if any)
+  metadata  Json?    // extras not in scalar columns: warnings, partialData, counts, llmAnalysis
 
   // Metadata
   source    String   // 'live' | 'refresh'

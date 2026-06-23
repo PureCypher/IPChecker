@@ -51,9 +51,14 @@ export class CiscoTalosProvider extends BaseProvider {
     const webReputationMatch = html.match(/Web Reputation[:\s]+([A-Za-z\s]+)/i);
     const threatMatch = html.match(/threat[:\s]+([A-Za-z\s]+)/i);
 
-    const emailReputation = reputationMatch?.[1]?.trim().toLowerCase() || 'unknown';
-    const webReputation = webReputationMatch?.[1]?.trim().toLowerCase() || 'unknown';
-    const threatLevel = threatMatch?.[1]?.trim().toLowerCase() || 'unknown';
+    const extracted = reputationMatch ?? webReputationMatch ?? threatMatch;
+    if (!extracted || /captcha|access denied|are you a robot/i.test(html)) {
+      throw new Error('cisco-talos: could not extract reputation (blocked/changed page)');
+    }
+
+    const emailReputation = reputationMatch?.[1]?.trim().toLowerCase() ?? 'unknown';
+    const webReputation = webReputationMatch?.[1]?.trim().toLowerCase() ?? 'unknown';
+    const threatLevel = threatMatch?.[1]?.trim().toLowerCase() ?? 'unknown';
 
     // Calculate abuse score based on reputation
     let abuseScore = 0;

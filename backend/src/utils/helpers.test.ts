@@ -76,6 +76,23 @@ describe('helpers', () => {
       const elapsed = Date.now() - start;
       expect(elapsed).toBeGreaterThanOrEqual(45);
     });
+
+    it('resolves early when the signal aborts mid-sleep', async () => {
+      const controller = new AbortController();
+      const start = Date.now();
+      const promise = sleep(10000, controller.signal);
+      setTimeout(() => controller.abort(), 20);
+      await promise;
+      expect(Date.now() - start).toBeLessThan(500);
+    });
+
+    it('resolves immediately if the signal is already aborted', async () => {
+      const controller = new AbortController();
+      controller.abort();
+      const start = Date.now();
+      await sleep(10000, controller.signal);
+      expect(Date.now() - start).toBeLessThan(100);
+    });
   });
 
   describe('retry', () => {
@@ -113,6 +130,49 @@ describe('helpers', () => {
       await expect(
         retry(fn, { retries: 3, delayMs: 10, signal: controller.signal })
       ).rejects.toThrow('Aborted');
+    });
+
+    it('stops quickly when aborted during backoff instead of waiting the full delay', async () => {
+      const controller = new AbortController();
+      const fn = vi.fn().mockRejectedValue(new Error('boom'));
+      const start = Date.now();
+      const promise = retry(fn, { retries: 5, delayMs: 5000, signal: controller.signal });
+      setTimeout(() => controller.abort(), 20);
+      await expect(promise).rejects.toThrow('Aborted');
+      expect(Date.now() - start).toBeLessThan(1000);
+    });
+
+    it('does not retry when isRetryable returns false', async () => {
+      const err = Object.assign(new Error('permanent'), { retryable: false });
+      const fn = vi.fn().mockRejectedValue(err);
+      await expect(
+        retry(fn, { retries: 3, delayMs: 10, isRetryable: (e) => (e as any).retryable === true })
+      ).rejects.toThrow('permanent');
+      expect(fn).toHaveBeenCalledTimes(1);
+    });
+
+    it('still retries when isRetryable returns true', async () => {
+      const err = Object.assign(new Error('transient'), { retryable: true });
+      const fn = vi.fn().mockRejectedValueOnce(err).mockResolvedValue('ok');
+      const result = await retry(fn, {
+        retries: 3,
+        delayMs: 10,
+        isRetryable: (e) => (e as any).retryable === true,
+      });
+      expect(result).toBe('ok');
+      expect(fn).toHaveBeenCalledTimes(2);
+    });
+
+    it('uses error.retryAfterMs for the backoff delay when present', async () => {
+      const err = Object.assign(new Error('throttled'), { retryable: true, retryAfterMs: 40 });
+      const fn = vi.fn().mockRejectedValueOnce(err).mockResolvedValue('ok');
+      const start = Date.now();
+      await retry(fn, {
+        retries: 2,
+        delayMs: 5000, // exponential would be ~5s; retryAfterMs (40ms) must win
+        isRetryable: (e) => (e as any).retryable === true,
+      });
+      expect(Date.now() - start).toBeLessThan(1000);
     });
   });
 

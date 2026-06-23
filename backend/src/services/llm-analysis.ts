@@ -2,6 +2,8 @@ import type { CorrelatedIpRecord } from '@ipintel/shared';
 import { getEnvNumber, getEnvString, getEnvBool } from '../utils/helpers.js';
 import { logger } from '../config/logger.js';
 import { ThreatIntelExtractor } from './threat-intel-extractors.js';
+import { resolveModel } from './llm-model.js';
+import { CircuitBreaker } from '../utils/circuit-breaker.js';
 
 export interface ThreatIndicatorDetail {
   indicator: string;
@@ -124,6 +126,7 @@ export class LLMAnalysisService {
   private enabled: boolean;
   private timeoutMs: number;
   private threatIntelExtractor: ThreatIntelExtractor;
+  private circuitBreaker: CircuitBreaker;
 
   constructor() {
     const providerRaw = getEnvString('LLM_PROVIDER', 'ollama').toLowerCase();
@@ -132,12 +135,15 @@ export class LLMAnalysisService {
     this.ollamaApiKey = getEnvString('OLLAMA_API_KEY', '');
     this.openaiApiUrl = getEnvString('LLM_API_URL', 'https://api.groq.com/openai/v1');
     this.openaiApiKey = getEnvString('LLM_API_KEY', '');
-    this.model = this.provider === 'openai'
-      ? getEnvString('LLM_MODEL', getEnvString('OLLAMA_MODEL', 'minimax-m2.5'))
-      : getEnvString('OLLAMA_MODEL', 'mistral:latest');
+    this.model = resolveModel(this.provider);
     this.enabled = getEnvBool('LLM_ENABLED', true);
-    this.timeoutMs = getEnvNumber('LLM_TIMEOUT_MS', 30000);
+    this.timeoutMs = getEnvNumber('LLM_TIMEOUT_MS', 8000);
     this.threatIntelExtractor = new ThreatIntelExtractor();
+    this.circuitBreaker = new CircuitBreaker('llm', {
+      failureThreshold: getEnvNumber('LLM_CB_FAILURE_THRESHOLD', 3),
+      resetTimeoutMs: getEnvNumber('LLM_CB_RESET_TIMEOUT_MS', 30000),
+      halfOpenAttempts: 1,
+    });
 
     if (this.provider === 'openai' && !this.openaiApiKey) {
       logger.warn('LLM_PROVIDER is set to "openai" but LLM_API_KEY is missing — LLM analysis will be disabled');
@@ -195,16 +201,115 @@ export class LLMAnalysisService {
     }
 
     try {
-      const prompt = this.buildAnalysisPrompt(record);
-      const response = await this.callLLM(prompt);
+      const preAnalysis = this.performPreAnalysis(record);
+      const prompt = this.buildAnalysisPrompt(record, preAnalysis);
 
-      if (!response) {
-        return null;
+      // The breaker short-circuits (throws) when OPEN, so a known-down LLM
+      // returns null instantly instead of paying the full timeout.
+      const response = await this.circuitBreaker.execute(async () => {
+        const content = await this.callLLM(prompt);
+        if (content === null) {
+          throw new Error('LLM call returned no content');
+        }
+        return content;
+      });
+
+      return this.parseAnalysisResponse(response, record, preAnalysis);
+    } catch (error) {
+      logger.warn({ error }, 'LLM analysis unavailable, continuing without');
+      return null;
+    }
+  }
+
+  /**
+   * Call the LLM with a custom system prompt and user message.
+   * Returns raw text response or null on failure.
+   * Used by WHOIS service and other features that need custom prompts.
+   */
+  async callWithPrompt(systemPrompt: string, userMessage: string): Promise<string | null> {
+    if (!this.enabled) return null;
+
+    try {
+      if (this.provider === 'openai') {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
+
+        try {
+          const response = await fetch(`${this.openaiApiUrl}/chat/completions`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${this.openaiApiKey}`,
+            },
+            body: JSON.stringify({
+              model: this.model,
+              messages: [
+                { role: 'system', content: systemPrompt },
+                { role: 'user', content: userMessage },
+              ],
+              temperature: 0.3,
+              max_tokens: 800,
+              response_format: { type: 'json_object' },
+            }),
+            signal: controller.signal,
+          });
+
+          clearTimeout(timeout);
+
+          if (!response.ok) {
+            const errorBody = await response.text().catch(() => '');
+            logger.error({ status: response.status, body: errorBody }, 'LLM callWithPrompt API error');
+            return null;
+          }
+
+          const data = (await response.json()) as OpenAIChatResponse;
+          return data.choices?.[0]?.message?.content ?? null;
+        } finally {
+          clearTimeout(timeout);
+        }
       }
 
-      return this.parseAnalysisResponse(response, record);
+      // Ollama path - use /api/chat with messages array
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
+
+      try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (this.ollamaApiKey) {
+          headers['Authorization'] = `Bearer ${this.ollamaApiKey}`;
+        }
+
+        const response = await fetch(`${this.ollamaUrl}/api/chat`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            model: this.model,
+            messages: [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: userMessage },
+            ],
+            stream: false,
+            format: 'json',
+          }),
+          signal: controller.signal,
+        });
+
+        if (!response.ok) {
+          logger.error({ status: response.status }, 'LLM callWithPrompt Ollama error');
+          return null;
+        }
+
+        const data = (await response.json()) as { message?: { content?: string } };
+        return data.message?.content ?? null;
+      } finally {
+        clearTimeout(timeout);
+      }
     } catch (error) {
-      logger.error({ error }, 'LLM analysis failed');
+      if (error instanceof Error && error.name === 'AbortError') {
+        logger.warn('LLM callWithPrompt timed out');
+      } else {
+        logger.error({ error }, 'LLM callWithPrompt failed');
+      }
       return null;
     }
   }
@@ -212,12 +317,14 @@ export class LLMAnalysisService {
   /**
    * Build the analysis prompt from IP record data
    */
-  private buildAnalysisPrompt(record: CorrelatedIpRecord): string {
+  private buildAnalysisPrompt(
+    record: CorrelatedIpRecord,
+    preAnalysis: ReturnType<LLMAnalysisService['performPreAnalysis']>
+  ): string {
     // Collect all relevant data points
     const dataPoints = this.collectDataPoints(record);
     const threatIntel = this.extractThreatIntelligence(record);
     const attackContext = this.extractAttackContext(record);
-    const preAnalysis = this.performPreAnalysis(record);
 
     return `You are a senior SOC analyst analyzing IP threat intelligence.
 
@@ -971,9 +1078,9 @@ Rules:
    */
   private parseAnalysisResponse(
     response: string,
-    record: CorrelatedIpRecord
+    record: CorrelatedIpRecord,
+    preAnalysis: ReturnType<LLMAnalysisService['performPreAnalysis']>
   ): LLMAnalysisResult {
-    const preAnalysis = this.performPreAnalysis(record);
 
     // Extract enriched threat intelligence
     const providers = record.metadata?.providers || [];

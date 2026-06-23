@@ -23,6 +23,11 @@ export class AbuseChProvider extends BaseProvider {
     const threatfoxData = threatfox.status === 'fulfilled' ? threatfox.value : null;
     const feodoData = feodo.status === 'fulfilled' ? feodo.value : null;
 
+    const succeeded = [urlhausData, threatfoxData, feodoData].filter((d) => d !== null).length;
+    if (succeeded === 0) {
+      throw new Error('abuse.ch: all feeds failed (outage, not a clean result)');
+    }
+
     let threatScore = 0;
     const threatIndicators: string[] = [];
 

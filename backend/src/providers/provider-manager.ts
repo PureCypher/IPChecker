@@ -3,6 +3,7 @@ import type { ProviderConfig, ProviderResult } from '@ipintel/shared';
 import { providerRegistry } from './registry.js';
 import { getEnvNumber } from '../utils/helpers.js';
 import { logger } from '../config/logger.js';
+import { config } from '../config/env.js';
 import pLimit from 'p-limit';
 
 /**
@@ -10,13 +11,9 @@ import pLimit from 'p-limit';
  */
 export class ProviderManager {
   private providers: Provider[] = [];
-  private limiter: ReturnType<typeof pLimit>;
 
   constructor() {
     this.initializeProviders();
-    // Global concurrency limit across all providers
-    const concurrency = getEnvNumber('PROVIDER_CONCURRENCY', 4);
-    this.limiter = pLimit(concurrency);
   }
 
   /**
@@ -292,7 +289,7 @@ export class ProviderManager {
         name: 'proxycheck.io',
         enabled: true, // Works without key (limited features)
         apiKey: process.env.PROXYCHECK_KEY, // Optional for enhanced features
-        baseUrl: 'https://proxycheck.io/v2',
+        baseUrl: config.proxycheckBaseUrl, // configurable via PROXYCHECK_BASE_URL (#4)
         timeoutMs,
         retries,
         retryDelayMs,
@@ -322,14 +319,46 @@ export class ProviderManager {
   }
 
   /**
-   * Progress event emitted as each provider completes
+   * Race a provider lookup against a per-provider deadline. If the deadline
+   * wins, return a clean timedOut result. The shared global AbortController
+   * still cancels the in-flight work.
    */
+  private async lookupWithDeadline(
+    provider: Provider,
+    ip: string,
+    signal: AbortSignal,
+    deadlineMs: number
+  ): Promise<ProviderResult> {
+    // Fire 1ms before the global abort so the deadline result wins the race
+    // when a hung provider only resolves on the abort signal.
+    const deadlineFireMs = Math.max(0, deadlineMs - 1);
+    let timer: ReturnType<typeof setTimeout>;
+    const deadline = new Promise<ProviderResult>((resolve) => {
+      timer = setTimeout(
+        () =>
+          resolve({
+            provider: provider.config.name,
+            success: false,
+            latencyMs: deadlineMs,
+            timedOut: true,
+            error: 'Provider exceeded deadline',
+          }),
+        deadlineFireMs
+      );
+    });
+    try {
+      return await Promise.race([provider.lookup(ip, signal), deadline]);
+    } finally {
+      clearTimeout(timer!);
+    }
+  }
 
   /**
    * Query all enabled providers for an IP address
    * @param ip - Validated and normalized IP address
    * @param globalTimeoutMs - Global timeout for all providers
    * @param onProgress - Optional callback invoked as each provider completes
+   * @param externalSignal - Optional signal (e.g. SSE client disconnect) composed with the global timeout
    */
   async queryAll(
     ip: string,
@@ -340,18 +369,33 @@ export class ProviderManager {
       index: number;
       total: number;
       result: ProviderResult;
-    }) => void
+    }) => void,
+    externalSignal?: AbortSignal
   ): Promise<ProviderResult[]> {
+    // Per-request limiter so concurrent lookups don't share slots and ~22
+    // independent network-bound providers don't serialize into waves.
+    const limiter = pLimit(getEnvNumber('PROVIDER_CONCURRENCY', 16));
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), globalTimeoutMs);
+
+    // Compose an external signal (e.g. SSE client disconnect) with the global timeout.
+    const onExternalAbort = () => controller.abort();
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        controller.abort();
+      } else {
+        externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+      }
+    }
+
     const total = this.providers.length;
     let completedIndex = 0;
 
     try {
       // Query all providers with concurrency control
       const promises = this.providers.map((provider) =>
-        this.limiter(async () => {
-          const result = await provider.lookup(ip, controller.signal);
+        limiter(async () => {
+          const result = await this.lookupWithDeadline(provider, ip, controller.signal, globalTimeoutMs);
           if (onProgress) {
             completedIndex++;
             onProgress({
@@ -399,6 +443,7 @@ export class ProviderManager {
       });
     } finally {
       clearTimeout(timeout);
+      externalSignal?.removeEventListener('abort', onExternalAbort);
     }
   }
 

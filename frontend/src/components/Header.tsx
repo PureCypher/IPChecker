@@ -1,90 +1,77 @@
 import { useSystemHealth } from '@/hooks/useIpLookup';
+import { StatusBadge } from './glass/StatusBadge.js';
+import type { StatusVariant } from './glass/StatusBadge.js';
+
+function systemStatusVariant(status?: string): StatusVariant {
+  switch (status) {
+    case 'healthy':
+      return 'risk-low';
+    case 'degraded':
+      return 'risk-medium';
+    case 'unhealthy':
+      return 'risk-high';
+    default:
+      return 'db';
+  }
+}
 
 export function Header() {
   const { data: health } = useSystemHealth();
 
-  const getStatusColor = (status?: string) => {
-    switch (status) {
-      case 'healthy':
-        return 'text-dark-accent-green';
-      case 'degraded':
-        return 'text-dark-accent-yellow';
-      case 'unhealthy':
-        return 'text-dark-accent-red';
-      default:
-        return 'text-dark-text-muted';
-    }
-  };
-
-  const getStatusIcon = (status?: string) => {
-    switch (status) {
-      case 'healthy':
-        return '●';
-      case 'degraded':
-        return '◐';
-      case 'unhealthy':
-        return '○';
-      default:
-        return '○';
-    }
-  };
-
   return (
-    <header className="border-b border-dark-border bg-dark-surface/50 backdrop-blur">
+    <header className="glass sticky top-0 z-30 rounded-none border-x-0 border-t-0">
       <div className="container mx-auto px-4 py-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center space-x-3">
-            <div className="flex items-center space-x-2">
-              <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center">
-                <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9" />
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-signal/10 ring-1 ring-inset ring-signal/30">
+                <svg
+                  className="h-5 w-5 text-signal"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9"
+                  />
                 </svg>
               </div>
-              <div className="text-2xl font-bold text-gradient">
+              <div className="font-display text-2xl font-semibold tracking-tight text-text">
                 IP Intelligence
               </div>
             </div>
-            <div className="hidden sm:flex items-center space-x-2 text-dark-text-secondary text-sm">
-              <span className="text-dark-border">|</span>
-              <span>AI-Powered Analysis</span>
+            <div className="hidden items-center gap-2 sm:flex">
+              <span aria-hidden="true" className="text-border">
+                |
+              </span>
+              <StatusBadge variant="cache" label="AI-Powered" />
             </div>
           </div>
 
-          <div className="flex items-center space-x-4">
+          <div className="flex items-center gap-4">
             {health && (
               <>
-                <div className="hidden md:flex items-center space-x-3 text-sm">
-                  {/* AI Status */}
-                  {(health.services as any)?.llm && (
-                    <div className="flex items-center space-x-1.5 px-2 py-1 rounded-full bg-dark-surface border border-dark-border">
-                      <span className={`w-2 h-2 rounded-full ${(health.services as any).llm.status === 'up' ? 'bg-purple-500 animate-pulse' : 'bg-dark-text-muted'}`} />
-                      <span className="text-dark-text-secondary">AI</span>
-                    </div>
-                  )}
-                  {/* Providers Status */}
-                  {health.services?.providers && (
-                    <div className="flex items-center space-x-1.5 px-2 py-1 rounded-full bg-dark-surface border border-dark-border">
-                      <span className={`w-2 h-2 rounded-full ${health.services.providers.healthy > 0 ? 'bg-dark-accent-green' : 'bg-dark-accent-red'}`} />
-                      <span className="text-dark-text-secondary">
-                        {health.services.providers.healthy}/{health.services.providers.available}
-                      </span>
-                    </div>
-                  )}
-                </div>
-                {/* System Status */}
-                <div className="flex items-center space-x-2 text-sm">
-                  <span
-                    className={`text-xl ${getStatusColor(health.status)}`}
-                    title={`System Status: ${health.status}`}
-                  >
-                    {getStatusIcon(health.status)}
-                  </span>
-                </div>
+                {health.services?.providers && (
+                  <div className="hidden md:flex">
+                    <StatusBadge
+                      variant={health.services.providers.healthy > 0 ? 'risk-low' : 'risk-high'}
+                      label={`${health.services.providers.healthy}/${health.services.providers.available} providers`}
+                    />
+                  </div>
+                )}
+                <StatusBadge
+                  variant={systemStatusVariant(health.status)}
+                  label={health.status}
+                />
                 <a
                   href="/api/docs"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="btn btn-secondary text-xs"
+                  className="rounded-pill border border-border px-3 py-1 font-display text-xs text-text-muted transition-colors hover:border-signal/30 hover:text-text focus:outline-none focus-visible:ring-2 focus-visible:ring-signal focus-visible:ring-offset-2 focus-visible:ring-offset-void"
                 >
                   API Docs
                 </a>

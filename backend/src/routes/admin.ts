@@ -2,27 +2,8 @@ import crypto from 'crypto';
 import { PrismaClient } from '@prisma/client';
 import type { FastifyInstance } from 'fastify';
 import type { IpLookupService } from '../services/ip-lookup.js';
-import { config } from '../config/env.js';
 import { validateAndNormalizeIp } from '../utils/ip-validation.js';
-
-/**
- * Timing-safe comparison of two strings.
- * Prevents timing side-channel attacks by ensuring the comparison
- * takes constant time regardless of where strings differ.
- */
-function timingSafeCompare(a: string, b: string): boolean {
-  const bufA = Buffer.from(a, 'utf-8');
-  const bufB = Buffer.from(b, 'utf-8');
-
-  // If lengths differ, we still perform a constant-time comparison
-  // against bufA itself to avoid leaking length information through timing.
-  if (bufA.length !== bufB.length) {
-    crypto.timingSafeEqual(bufA, bufA);
-    return false;
-  }
-
-  return crypto.timingSafeEqual(bufA, bufB);
-}
+import { adminKeyPreHandler } from '../middleware/admin-key-auth.js';
 
 /**
  * Admin routes (protected by API key)
@@ -34,17 +15,7 @@ export async function adminRoutes(
   const { ipLookupService } = options;
 
   // Admin authentication hook
-  fastify.addHook('preHandler', async (request, reply) => {
-    const apiKey = request.headers['x-admin-key'];
-
-    if (!apiKey || typeof apiKey !== 'string' || !timingSafeCompare(apiKey, config.adminApiKey)) {
-      return reply.code(403).send({
-        error: 'Forbidden',
-        code: 'INVALID_ADMIN_KEY',
-        message: 'Valid X-Admin-Key header required',
-      });
-    }
-  });
+  fastify.addHook('preHandler', adminKeyPreHandler);
 
   /**
    * GET /api/v1/cache/:ip - Get cache info for IP

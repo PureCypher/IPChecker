@@ -73,27 +73,20 @@ export class CacheService {
 
       if (!data) return null;
 
-      const record = JSON.parse(data) as CorrelatedIpRecord;
-
-      // Check TTL and refresh if needed
+      const parsed = JSON.parse(data) as CorrelatedIpRecord;
       const ttl = await this.redis.ttl(key);
 
-      // If TTL is less than threshold, mark for background refresh
-      if (ttl > 0 && ttl < this.refreshThresholdSeconds) {
-        // Extend TTL to full 30 days
-        await this.redis.expire(key, this.cacheTtlSeconds);
-
-        // Update metadata
-        record.metadata.ttlSeconds = this.cacheTtlSeconds;
-      } else if (ttl > 0) {
-        // Update TTL in metadata
-        record.metadata.ttlSeconds = ttl;
-      }
-
-      // Update source to cache
-      record.metadata.source = 'cache';
-
-      return record;
+      // Near expiry → serve stale (do NOT extend the TTL; let it expire so a
+      // real refresh must happen). A healthy read is plain 'cache'.
+      const isStale = ttl > 0 && ttl < this.refreshThresholdSeconds;
+      return {
+        ...parsed,
+        metadata: {
+          ...parsed.metadata,
+          source: isStale ? 'stale' : 'cache',
+          ttlSeconds: ttl > 0 ? ttl : parsed.metadata.ttlSeconds,
+        },
+      };
     } catch (error) {
       logger.error({ error, ip }, 'Cache get error');
       return null;
@@ -236,6 +229,32 @@ export class CacheService {
     } catch (error) {
       logger.error({ error }, 'Cache getStats error');
       return { keys: 0, memory: 'unknown', hits: 0, misses: 0 };
+    }
+  }
+
+  /**
+   * Get a value by arbitrary key (for non-IP cache entries)
+   */
+  async getByKey<T>(key: string): Promise<T | null> {
+    try {
+      const data = await this.redis.get(key);
+      if (!data) return null;
+      return JSON.parse(data) as T;
+    } catch (error) {
+      logger.error({ error, key }, 'Cache getByKey error');
+      return null;
+    }
+  }
+
+  /**
+   * Set a value by arbitrary key with custom TTL (for non-IP cache entries)
+   */
+  async setByKey<T>(key: string, value: T, ttlSeconds: number): Promise<void> {
+    try {
+      const data = JSON.stringify(value);
+      await this.redis.setex(key, ttlSeconds, data);
+    } catch (error) {
+      logger.error({ error, key }, 'Cache setByKey error');
     }
   }
 

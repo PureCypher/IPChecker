@@ -26,6 +26,7 @@ export class IpLookupService {
   private readonly globalTimeoutMs: number;
   private readonly llmEnabled: boolean;
   private pendingLookups: Map<string, Promise<CorrelatedIpRecord>>;
+  private backgroundRefreshes: Set<string>;
 
   constructor() {
     this.cache = new CacheService();
@@ -37,6 +38,7 @@ export class IpLookupService {
     this.globalTimeoutMs = getEnvNumber('LOOKUP_GLOBAL_TIMEOUT_MS', 5000);
     this.llmEnabled = getEnvBool('LLM_ENABLED', true);
     this.pendingLookups = new Map();
+    this.backgroundRefreshes = new Set();
   }
 
   /**
@@ -83,7 +85,14 @@ export class IpLookupService {
         logger.debug({ ip }, 'Cache HIT');
         // Add LLM analysis if not present and requested
         if (includeLLMAnalysis && this.llmEnabled && !cached.metadata?.llmAnalysis) {
-          return this.addLLMAnalysis(cached);
+          void this.enrichWithLLM(cached).catch((err) =>
+            logger.warn({ err, ip }, 'Background LLM enrichment failed')
+          );
+        }
+        // Stale-while-revalidate: fire a single-flight background re-query so
+        // the next request finds fresh data (does NOT block this response).
+        if (cached.metadata?.source === 'stale') {
+          this.refreshInBackground(ip);
         }
         return cached;
       }
@@ -94,24 +103,24 @@ export class IpLookupService {
       if (dbRecord) {
         logger.debug({ ip }, 'Database HIT');
 
-        // Add LLM analysis if requested
-        const recordWithAnalysis = includeLLMAnalysis && this.llmEnabled
-          ? await this.addLLMAnalysis(dbRecord)
-          : dbRecord;
-
-        // Populate cache from database
-        await this.cache.set(ip, recordWithAnalysis);
-
-        return recordWithAnalysis;
+        // Populate cache from database, return immediately, enrich async.
+        await this.cache.set(ip, dbRecord);
+        if (includeLLMAnalysis && this.llmEnabled) {
+          void this.enrichWithLLM(dbRecord).catch((err) =>
+            logger.warn({ err, ip }, 'Background LLM enrichment failed')
+          );
+        }
+        return dbRecord;
       }
       logger.debug({ ip }, 'Database MISS');
     } else {
       logger.debug({ ip }, 'Force refresh requested');
     }
 
-    // Step 4: Request coalescing — if a lookup is already in-flight for
-    // this IP, reuse its promise so we don't hit providers multiple times.
-    const coalescingKey = `${ip}:${forceRefresh}:${includeLLMAnalysis}`;
+    // Step 4: Request coalescing — concurrent lookups for the same IP share a
+    // single in-flight provider query. Keyed on IP + forceRefresh only; the
+    // first caller's includeLLMAnalysis is shared (LLM is enriched out-of-band).
+    const coalescingKey = `${ip}:${forceRefresh}`;
     const pending = this.pendingLookups.get(coalescingKey);
     if (pending) {
       logger.debug({ ip }, 'Coalescing with in-flight lookup');
@@ -142,8 +151,10 @@ export class IpLookupService {
       this.globalTimeoutMs
     );
 
-    // Track provider stats
-    await this.trackProviderStats(providerResults);
+    // Track provider stats off the hot path (it swallows its own errors)
+    void this.trackProviderStats(providerResults).catch((error) => {
+      logger.warn({ error }, 'Provider stats tracking failed (detached)');
+    });
 
     // Check if we got any successful results
     const successfulResults = providerResults.filter((r) => r.success);
@@ -152,48 +163,67 @@ export class IpLookupService {
     }
 
     // Correlate results
-    let correlatedRecord = this.correlation.correlate(
+    const correlatedRecord = this.correlation.correlate(
       ip,
       providerResults,
       'live',
       this.cacheTtlSeconds
     );
 
-    // Add LLM analysis if enabled
-    if (includeLLMAnalysis && this.llmEnabled) {
-      correlatedRecord = await this.addLLMAnalysis(correlatedRecord);
-    }
-
-    // Save to cache and database
+    // Save the provider-only verdict to cache and DB immediately.
     await Promise.all([
       this.cache.set(ip, correlatedRecord),
       this.database.saveIpRecord(correlatedRecord),
     ]);
 
-    logger.info({ ip, providers: successfulResults.length }, 'Live lookup completed');
+    // Enrich with LLM out-of-band (does not block the verdict).
+    if (includeLLMAnalysis && this.llmEnabled) {
+      void this.enrichWithLLM(correlatedRecord).catch((err) =>
+        logger.warn({ err, ip }, 'Background LLM enrichment failed')
+      );
+    }
 
+    logger.info({ ip, providers: successfulResults.length }, 'Live lookup completed');
     return correlatedRecord;
   }
 
+  /** Single-flight background re-query for a stale cache read (stale-while-revalidate). */
+  private refreshInBackground(ip: string): void {
+    if (this.backgroundRefreshes.has(ip)) return; // single-flight
+    this.backgroundRefreshes.add(ip);
+    void this.executeProviderLookup(ip, false)
+      .catch((err) => {
+        logger.warn({ err, ip }, 'Background stale refresh failed');
+      })
+      .finally(() => {
+        this.backgroundRefreshes.delete(ip);
+      });
+  }
+
   /**
-   * Add LLM analysis to a correlated record
+   * Run LLM analysis for a record and persist the enriched copy to cache.
+   * Returns the enriched record, or null if no analysis was produced.
+   * Safe to call fire-and-forget (analyzeIP degrades to null on failure).
    */
-  private async addLLMAnalysis(record: CorrelatedIpRecord): Promise<CorrelatedIpRecord> {
-    try {
-      const analysis = await this.llmAnalysis.analyzeIP(record);
-      if (analysis) {
-        return {
-          ...record,
-          metadata: {
-            ...record.metadata,
-            llmAnalysis: analysis as unknown as LLMAnalysis,
-          },
-        };
-      }
-    } catch (error) {
-      logger.warn({ error, ip: record.ip }, 'LLM analysis failed, continuing without');
+  async enrichWithLLM(record: CorrelatedIpRecord): Promise<CorrelatedIpRecord | null> {
+    if (!this.llmEnabled) {
+      return null;
     }
-    return record;
+    const analysis = await this.llmAnalysis.analyzeIP(record);
+    if (!analysis) {
+      return null;
+    }
+    const enriched: CorrelatedIpRecord = {
+      ...record,
+      metadata: {
+        ...record.metadata,
+        llmAnalysis: analysis as unknown as LLMAnalysis,
+      },
+    };
+    await this.cache.set(record.ip, enriched).catch((err) => {
+      logger.warn({ err, ip: record.ip }, 'Failed to cache LLM-enriched record');
+    });
+    return enriched;
   }
 
   /**

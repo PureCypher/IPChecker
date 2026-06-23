@@ -23,14 +23,33 @@ export function hashObject(obj: unknown): string {
 }
 
 /**
- * Sleep for specified milliseconds
+ * Sleep for specified milliseconds. Resolves early if the optional signal aborts.
  */
-export function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve();
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 /**
- * Retry function with exponential backoff
+ * Retry function with exponential backoff.
+ *
+ * When `isRetryable` is provided, a non-retryable error is thrown immediately
+ * without consuming retries. When the caught error carries a `retryAfterMs`
+ * field (e.g. from ProviderHttpError), that value is used as the next delay
+ * (capped at `maxDelayMs`) instead of the exponential backoff.
  */
 export async function retry<T>(
   fn: () => Promise<T>,
@@ -39,9 +58,10 @@ export async function retry<T>(
     delayMs: number;
     maxDelayMs?: number;
     signal?: AbortSignal;
+    isRetryable?: (error: unknown) => boolean;
   }
 ): Promise<T> {
-  const { retries, delayMs, maxDelayMs = 10000, signal } = options;
+  const { retries, delayMs, maxDelayMs = 10000, signal, isRetryable } = options;
   let lastError: Error | undefined;
 
   for (let attempt = 0; attempt <= retries; attempt++) {
@@ -54,13 +74,19 @@ export async function retry<T>(
     } catch (error) {
       lastError = error as Error;
 
+      // Bail immediately on errors classified as non-retryable.
+      if (isRetryable && !isRetryable(error)) {
+        throw lastError;
+      }
+
       if (attempt < retries) {
-        // Exponential backoff with jitter
-        const delay = Math.min(
-          delayMs * Math.pow(2, attempt) + Math.random() * 1000,
-          maxDelayMs
-        );
-        await sleep(delay);
+        // Honor an upstream Retry-After if the error carries one; else exponential backoff with jitter.
+        const retryAfterMs = (error as { retryAfterMs?: number })?.retryAfterMs;
+        const delay =
+          typeof retryAfterMs === 'number' && retryAfterMs >= 0
+            ? Math.min(retryAfterMs, maxDelayMs)
+            : Math.min(delayMs * Math.pow(2, attempt) + Math.random() * 1000, maxDelayMs);
+        await sleep(delay, signal);
       }
     }
   }

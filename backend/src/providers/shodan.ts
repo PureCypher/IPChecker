@@ -1,6 +1,25 @@
+import { z } from 'zod';
 import type { ProviderResult } from '@ipintel/shared';
 import { BaseProvider } from './base-provider.js';
-import type { ShodanResponse } from './types/shodan-response.js';
+import { ProviderHttpError } from './provider-error.js';
+import { parseProviderResponse } from './parse-response.js';
+
+// Only the fields this provider actually reads; extra fields are preserved via passthrough().
+const ShodanSchema = z
+  .object({
+    asn: z.string().optional(),
+    org: z.string().optional(),
+    isp: z.string().optional(),
+    country_code: z.string().optional(),
+    region_code: z.string().optional(),
+    city: z.string().optional(),
+    latitude: z.number().optional(),
+    longitude: z.number().optional(),
+    tags: z.array(z.string()).optional(),
+    last_update: z.string().optional(),
+  })
+  .passthrough();
+
 
 /**
  * Shodan provider - Internet-wide infrastructure scanner
@@ -29,32 +48,29 @@ export class ShodanProvider extends BaseProvider {
       this.config.timeoutMs
     );
 
+    if (response.status === 404) {
+      // IP not found in Shodan database - not an error
+      return {
+        asn: null,
+        org: null,
+        country: null,
+        region: null,
+        city: null,
+        latitude: null,
+        longitude: null,
+        raw: { message: 'No information available' },
+      };
+    }
+
     if (!response.ok) {
-      if (response.status === 401) {
-        throw new Error('Shodan API key is invalid');
-      }
-      if (response.status === 404) {
-        // IP not found in Shodan database - not an error
-        return {
-          asn: null,
-          org: null,
-          country: null,
-          region: null,
-          city: null,
-          latitude: null,
-          longitude: null,
-          raw: { message: 'No information available' },
-        };
-      }
-      if (response.status === 429) {
-        throw new Error('Shodan rate limit exceeded');
-      }
-      throw new Error(
-        `Shodan returned ${response.status}: ${response.statusText}`
+      throw new ProviderHttpError(
+        `Shodan returned ${response.status}: ${response.statusText}`,
+        response.status,
+        response.headers.get('retry-after')
       );
     }
 
-    const data = await response.json() as ShodanResponse;
+    const data = parseProviderResponse(ShodanSchema, await response.json(), this.config.name);
 
     // Parse coordinates
     let latitude: number | null = null;

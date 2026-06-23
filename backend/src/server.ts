@@ -4,15 +4,26 @@ import rateLimit from '@fastify/rate-limit';
 import swagger from '@fastify/swagger';
 import fastifyApiReference from '@scalar/fastify-api-reference';
 import { config } from './config/env.js';
+import { buildGlobalRateLimitOptions } from './config/rate-limit.js';
 import { initSentry, captureException, addBreadcrumb } from './config/sentry.js';
+import { getRedisClient } from './utils/redis-client.js';
+import { adminKeyPreHandler } from './middleware/admin-key-auth.js';
 import { IpLookupService } from './services/ip-lookup.js';
 import { lookupRoutes } from './routes/lookup.js';
 import { healthRoutes } from './routes/health.js';
 import { adminRoutes } from './routes/admin.js';
 import { statsRoutes } from './routes/stats.js';
 import { streamingLookupRoutes } from './routes/streaming-lookup.js';
+import { whoisRoutes } from './routes/whois.js';
+import { reverseDnsRoutes } from './routes/reverse-dns.js';
+import { geofenceRoutes } from './routes/geofence.js';
+import { TorPool } from './services/geofence/tor-pool.js';
+import { TorFetcher } from './services/geofence/tor-fetcher.js';
 import { metricsRoutes } from './routes/metrics.js';
 import { metrics } from './utils/metrics.js';
+import { logger } from './config/logger.js';
+import { stripSensitiveQuery } from './utils/scrub.js';
+import type { FastifyBaseLogger } from 'fastify';
 import { existsSync, readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
@@ -31,7 +42,7 @@ async function main() {
 
   // Initialize Fastify
   const fastify = Fastify({
-    logger: true,
+    logger: logger as unknown as FastifyBaseLogger,
     requestIdLogLabel: 'reqId',
     disableRequestLogging: false,
     trustProxy: true,
@@ -57,26 +68,31 @@ async function main() {
 
   await fastify.register(cors, {
     origin: corsOrigin,
-    credentials: true,
+    // credentials must only be true when the origin is an explicit allowlist (never with origin:true).
+    // In dev corsOrigin is `true` (reflect-all), so we set credentials to false there to avoid
+    // sending Access-Control-Allow-Credentials alongside a wildcard-equivalent reflection.
+    // In production corsOrigin is either a string[] allowlist or false (disabled), so true is safe.
+    credentials: corsOrigin !== true,
+    methods: config.corsAllowedMethods,
+    allowedHeaders: config.corsAllowedHeaders,
+    maxAge: 86400,
   });
 
-  // Rate Limiting
-  await fastify.register(rateLimit, {
-    global: true,
-    max: config.rateLimitPerMinute,
-    timeWindow: '1 minute',
-    ban: config.rateLimitBurst,
-    cache: 10000,
-    allowList: ['127.0.0.1'],
-    errorResponseBuilder: (_request, context) => {
-      return {
-        error: 'Rate limit exceeded',
-        code: 'RATE_LIMIT_EXCEEDED',
-        message: `Too many requests. Try again in ${context.after}`,
-        retryAfter: context.after,
-      };
-    },
-  });
+  // Rate Limiting (no hard ban; see config/rate-limit.ts)
+  // When rateLimitRedisEnabled, share limits across replicas via the Redis singleton.
+  // A construction error is non-fatal: we log a warning and fall back to in-memory.
+  let rateLimitRedis: import('ioredis').default | undefined;
+  if (config.rateLimitRedisEnabled) {
+    try {
+      rateLimitRedis = getRedisClient();
+    } catch (err) {
+      fastify.log.warn(
+        { err },
+        'Failed to obtain Redis client for rate limiting — falling back to in-memory store'
+      );
+    }
+  }
+  await fastify.register(rateLimit, buildGlobalRateLimitOptions(config, rateLimitRedis));
 
   // Swagger/OpenAPI
   await fastify.register(swagger, {
@@ -97,6 +113,8 @@ async function main() {
         { name: 'lookup', description: 'IP lookup operations' },
         { name: 'health', description: 'Health check endpoints' },
         { name: 'admin', description: 'Admin operations (requires API key)' },
+        { name: 'whois', description: 'WHOIS lookup with LLM analysis' },
+        { name: 'reverseDns', description: 'Reverse DNS (PTR) resolution' },
       ],
       components: {
         securitySchemes: {
@@ -164,8 +182,10 @@ async function main() {
       const durationSec =
         Number(process.hrtime.bigint() - startNs) / 1_000_000_000;
 
-      // Normalise the path to avoid high-cardinality label explosion
-      const path = request.routeOptions?.url ?? request.url;
+      // Normalise the path to avoid high-cardinality label explosion.
+      // When routeOptions.url is absent (unmatched / 404 requests), use the constant
+      // 'unmatched' rather than request.url to prevent raw-URL label cardinality blowup.
+      const path = request.routeOptions?.url ?? 'unmatched';
       const method = request.method;
       const status = String(reply.statusCode);
 
@@ -183,11 +203,11 @@ async function main() {
     // Attach request context as a Sentry breadcrumb
     addBreadcrumb({
       category: 'http',
-      message: `${request.method} ${request.url}`,
+      message: `${request.method} ${stripSensitiveQuery(request.url)}`,
       level: 'error',
       data: {
         method: request.method,
-        url: request.url,
+        url: stripSensitiveQuery(request.url),
         ip: request.ip,
         statusCode: error.statusCode ?? 500,
       },
@@ -196,7 +216,7 @@ async function main() {
     // Send the error to Sentry
     captureException(error, {
       method: request.method,
-      url: request.url,
+      url: stripSensitiveQuery(request.url),
       ip: request.ip,
     });
 
@@ -240,8 +260,58 @@ async function main() {
     ipLookupService,
   });
 
-  // Metrics endpoint (no auth, no prefix — exposed at /metrics)
-  await fastify.register(metricsRoutes);
+  // WHOIS route (uses shared cache and LLM services)
+  const { CacheService: WhoisCacheServiceClass } = await import('./services/cache.js');
+  const { LLMAnalysisService: WhoisLlmServiceClass } = await import('./services/llm-analysis.js');
+  const whoisCacheService = new WhoisCacheServiceClass();
+  await whoisCacheService.connect();
+  const whoisLlmService = new WhoisLlmServiceClass();
+
+  await fastify.register(whoisRoutes, {
+    prefix: '/api/v1',
+    cacheService: whoisCacheService,
+    llmService: whoisLlmService,
+  });
+
+  // Reverse DNS routes
+  await fastify.register(reverseDnsRoutes, { prefix: '/api/v1' });
+
+  // Geofence URL check
+  const torPool = new TorPool(config.geofence.torPool);
+  await torPool.healthCheck();
+  // Periodic re-check; do not block startup.
+  const torHealthInterval = setInterval(() => {
+    torPool.healthCheck().catch((err) =>
+      logger.warn({ err }, 'TorPool health check failed')
+    );
+  }, config.geofence.healthCheckIntervalMs);
+  fastify.addHook('onClose', async () => clearInterval(torHealthInterval));
+
+  const buildTorFetcher = (code: string) => {
+    const target = torPool.getSocksTarget(code);
+    if (!target) {
+      throw new Error(`No Tor target configured for region ${code}`);
+    }
+    return new TorFetcher(code, target, {
+      fetchTimeoutMs: config.geofence.fetchTimeoutMs,
+      bodyMaxBytes: config.geofence.bodyMaxBytes,
+      maxRedirectHops: config.geofence.maxRedirectHops,
+    });
+  };
+
+  await fastify.register(geofenceRoutes, {
+    prefix: '/api/v1',
+    pool: torPool,
+    buildTorFetcher,
+    defaultRegions: config.geofence.defaultRegions,
+    overallTimeoutMs: config.geofence.overallTimeoutMs,
+  });
+
+  // Metrics endpoint — protected by admin key; no route prefix, exposed at /metrics.
+  await fastify.register(async (scope) => {
+    scope.addHook('preHandler', adminKeyPreHandler);
+    await scope.register(metricsRoutes);
+  });
 
   // Serve static frontend files in production
   if (config.nodeEnv === 'production') {
@@ -294,6 +364,7 @@ async function main() {
   const shutdown = async () => {
     fastify.log.info('Shutting down gracefully...');
     await ipLookupService.shutdown();
+    await whoisCacheService.disconnect();
     await fastify.close();
     process.exit(0);
   };
