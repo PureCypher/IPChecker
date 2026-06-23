@@ -27,10 +27,16 @@ export class ApiClient {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
+    // Compose the caller's signal with the internal timeout signal so both can cancel.
+    const signals = [controller.signal, options.signal].filter(
+      (s): s is AbortSignal => s != null
+    );
+    const signal = signals.length > 1 ? AbortSignal.any(signals) : signals[0];
+
     try {
       const response = await fetch(url, {
         ...options,
-        signal: controller.signal,
+        signal,
       });
       return response;
     } catch (error) {
@@ -151,13 +157,14 @@ export class ApiClient {
   /**
    * Reverse DNS batch lookup for a list of IPs
    */
-  async reverseDnsBatch(ips: string[]): Promise<ReverseDnsResponse> {
+  async reverseDnsBatch(ips: string[], signal?: AbortSignal): Promise<ReverseDnsResponse> {
     const response = await this.fetchWithTimeout(
       `${API_BASE}/v1/reverse-dns`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ips }),
+        signal,
       },
       LOOKUP_TIMEOUT_MS
     );

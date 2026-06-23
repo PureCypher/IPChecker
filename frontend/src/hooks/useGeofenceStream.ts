@@ -49,13 +49,13 @@ export function useGeofenceStream(): UseGeofenceStreamReturn {
 
       if (!response.ok) {
         const body = await response.json().catch(() => ({ error: 'Request failed' }));
-        setState({ ...initialState, error: body.message ?? body.error ?? 'Request failed' });
+        setState((s) => ({ ...s, isStreaming: false, error: body.message ?? body.error ?? 'Request failed' }));
         return;
       }
 
       const reader = response.body?.getReader();
       if (!reader) {
-        setState({ ...initialState, error: 'No stream available' });
+        setState((s) => ({ ...s, isStreaming: false, error: 'No stream available' }));
         return;
       }
 
@@ -98,7 +98,7 @@ export function useGeofenceStream(): UseGeofenceStreamReturn {
       setState((s) => ({ ...s, isStreaming: false }));
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') return;
-      setState({ ...initialState, error: err instanceof Error ? err.message : 'unknown error' });
+      setState((s) => ({ ...s, isStreaming: false, error: err instanceof Error ? err.message : 'unknown error' }));
     } finally {
       controllerRef.current = null;
     }

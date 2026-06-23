@@ -39,6 +39,7 @@ export function useReverseDnsLookup(): UseReverseDnsLookupReturn {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
+  const requestIdRef = useRef(0);
 
   const cancel = useCallback(() => {
     if (abortControllerRef.current) {
@@ -61,13 +62,20 @@ export function useReverseDnsLookup(): UseReverseDnsLookupReturn {
   }, []);
 
   const resolveStandard = useCallback(async (ips: string[]) => {
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    const myId = ++requestIdRef.current;
     try {
-      const data = await apiClient.reverseDnsBatch(ips);
+      const data = await apiClient.reverseDnsBatch(ips, controller.signal);
+      if (requestIdRef.current !== myId) return;
       setResults(data.results);
       setSummary(data.summary);
       setProgress({ completed: data.results.length, total: data.results.length });
       setState('complete');
     } catch (err) {
+      // DOMException is not a subclass of Error in all environments; check name directly.
+      const isAbort = err != null && (err as { name?: string }).name === 'AbortError';
+      if (requestIdRef.current !== myId || isAbort) return;
       const message = err instanceof Error ? err.message : 'Reverse DNS lookup failed';
       setErrorMessage(message);
       setState('error');
