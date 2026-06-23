@@ -102,7 +102,12 @@ export function CsvDropZone({ onIpsExtracted, disabled = false }: CsvDropZonePro
         onDrop={handleDrop}
         onClick={handleClick}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') handleClick();
+          if (e.key === ' ') {
+            e.preventDefault();
+            handleClick();
+          } else if (e.key === 'Enter') {
+            handleClick();
+          }
         }}
         className={[
           'relative flex flex-col items-center justify-center gap-2 py-6 px-4',

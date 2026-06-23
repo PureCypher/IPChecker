@@ -60,7 +60,7 @@ export function ReverseDnsPanel() {
 
       {/* IP input section */}
       <GlassPanel className="p-4 space-y-3">
-        <label htmlFor="rdns-ip-input" className="block font-mono text-xs uppercase tracking-wider text-scan">
+        <label htmlFor="rdns-ip-input" className="section-heading mb-2 block [color:rgb(var(--scan))]">
           IP Addresses
         </label>
         <textarea

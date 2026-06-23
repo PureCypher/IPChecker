@@ -411,6 +411,25 @@ body::after {
   .animate-panel-in {
     animation: none !important;
   }
+
+  /* Tailwind infinite-iteration animations and legacy utilities (TB-4) */
+  .animate-spin,
+  .animate-spin-slow,
+  .animate-pulse,
+  .animate-ping,
+  .fade-in,
+  .slide-up,
+  .scale-in,
+  .skeleton {
+    animation: none !important;
+  }
+
+  .fade-in,
+  .slide-up,
+  .scale-in {
+    opacity: 1 !important;
+    transform: none !important;
+  }
 }
 
 /* ── Global focus-visible ── */

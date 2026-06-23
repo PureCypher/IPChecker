@@ -27,7 +27,7 @@ const EXAMPLE_IPS = [
  * signal — the IP text itself is the content.
  */
 const CHIP_CLASSES =
-  'inline-flex items-center rounded-pill border border-border bg-glass/40 px-3 py-1 ' +
+  'inline-flex items-center rounded-pill border border-border bg-glass/40 px-3 py-2 ' +
   'font-mono text-xs tracking-[0.04em] text-text-muted transition-colors ' +
   'hover:border-signal/40 hover:text-signal ' +
   'focus:outline-none focus-visible:ring-2 focus-visible:ring-signal/60 ' +
@@ -92,7 +92,8 @@ export const SearchSection = forwardRef<SearchSectionHandle, SearchSectionProps>
       <section className="container mx-auto px-4 py-8">
         <div className="mx-auto max-w-2xl">
           <GlassPanel accent="signal" ambient className="p-6">
-            <h2 className="mb-4 font-display text-xl font-semibold tracking-[0.02em] text-text">
+            <p className="section-heading mb-1">IP Lookup</p>
+            <h2 className="mb-4 font-display text-xl font-semibold tracking-[0.02em] text-text mt-1">
               Lookup IP Address
             </h2>
 

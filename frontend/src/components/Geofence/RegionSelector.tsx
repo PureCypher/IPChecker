@@ -63,7 +63,7 @@ export function RegionSelector({ selected, onChange }: Props): JSX.Element {
             onClick={() => toggle(r.code)}
             title={r.healthy ? r.name : `${r.name} (unavailable)`}
             className={[
-              'rounded-pill border px-3 py-1 font-mono text-xs uppercase tracking-wide',
+              'rounded-pill border px-3 py-2 font-mono text-xs uppercase tracking-wide',
               'transition-colors duration-150',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal focus-visible:ring-offset-1 focus-visible:ring-offset-void',
               active

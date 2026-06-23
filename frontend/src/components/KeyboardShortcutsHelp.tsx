@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPod|iPhone|iPad/.test(navigator.userAgent);
 
@@ -14,14 +14,30 @@ const SHORTCUTS = [
 
 export function KeyboardShortcutsHelp() {
   const [isVisible, setIsVisible] = useState(false);
+  const popoverRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isVisible) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsVisible(false);
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isVisible]);
 
   return (
     <div className="relative">
       <button
         onMouseEnter={() => setIsVisible(true)}
         onMouseLeave={() => setIsVisible(false)}
+        onFocus={() => setIsVisible(true)}
+        onBlur={() => setIsVisible(false)}
         onClick={() => setIsVisible((prev) => !prev)}
-        className="w-8 h-8 flex items-center justify-center rounded-lg border border-dark-border text-dark-text-muted hover:text-dark-text-secondary hover:border-dark-text-muted transition-colors text-sm font-mono"
+        aria-expanded={isVisible}
+        aria-controls="kbd-shortcuts"
+        className="w-8 h-8 flex items-center justify-center rounded-lg border border-border text-text-muted hover:text-text hover:border-text-muted transition-colors text-sm font-mono focus:outline-none focus-visible:ring-2 focus-visible:ring-signal"
         aria-label="Keyboard shortcuts"
         title="Keyboard shortcuts"
       >
@@ -29,26 +45,26 @@ export function KeyboardShortcutsHelp() {
       </button>
 
       {isVisible && (
-        <div className="absolute bottom-full right-0 mb-2 w-64 bg-dark-surface border border-dark-border rounded-lg shadow-xl z-50 p-4">
-          <h4 className="text-sm font-semibold text-dark-text-primary mb-3">
-            Keyboard Shortcuts
-          </h4>
+        <div
+          id="kbd-shortcuts"
+          role="dialog"
+          aria-label="Keyboard shortcuts"
+          ref={popoverRef}
+          className="absolute bottom-full right-0 mb-2 w-64 bg-glass border border-border rounded-panel shadow-xl z-50 p-4"
+        >
+          <h4 className="text-sm font-semibold text-text mb-3">Keyboard Shortcuts</h4>
           <div className="space-y-2">
             {SHORTCUTS.map((shortcut) => (
               <div
                 key={shortcut.description}
                 className="flex items-center justify-between text-sm"
               >
-                <span className="text-dark-text-secondary">
-                  {shortcut.description}
-                </span>
+                <span className="text-text-muted">{shortcut.description}</span>
                 <div className="flex items-center space-x-1">
                   {shortcut.keys.map((key, i) => (
                     <span key={i} className="flex items-center">
-                      {i > 0 && (
-                        <span className="text-dark-text-muted mx-0.5">+</span>
-                      )}
-                      <kbd className="px-1.5 py-0.5 bg-dark-bg border border-dark-border rounded text-xs font-mono text-dark-text-primary">
+                      {i > 0 && <span className="text-text-muted mx-0.5">+</span>}
+                      <kbd className="px-1.5 py-0.5 bg-void border border-border rounded text-xs font-mono text-text">
                         {key}
                       </kbd>
                     </span>

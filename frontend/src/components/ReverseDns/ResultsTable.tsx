@@ -149,7 +149,7 @@ export function ResultsTable({ results }: ResultsTableProps) {
   });
 
   return (
-    <GlassPanel className="overflow-hidden">
+    <GlassPanel className="overflow-x-auto overflow-hidden">
       {/* Table header row */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-border/40">
         <div className="flex items-center space-x-2">
@@ -175,6 +175,7 @@ export function ResultsTable({ results }: ResultsTableProps) {
                 (col, idx) => (
                   <th
                     key={col}
+                    scope="col"
                     className={[
                       'px-4 py-2 font-mono text-xs font-semibold uppercase tracking-wider text-text-muted',
                       idx === 4 ? 'text-right' : idx === 2 || idx === 5 ? 'text-center' : 'text-left',

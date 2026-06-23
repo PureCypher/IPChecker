@@ -156,9 +156,7 @@ export function ComparisonView() {
       {/* Lookup errors */}
       {errorEntries.length > 0 && !anyLoading && (
         <GlassPanel accent="alert" className="p-6 animate-panel-in">
-          <h4 className="font-mono text-xs uppercase tracking-widest text-alert mb-3">
-            // Lookup Errors
-          </h4>
+          <p className="section-heading text-alert mb-3">Lookup Errors</p>
           <div className="space-y-1.5">
             {errorEntries.map((e) => (
               <div key={e.ip} className="flex items-baseline gap-2 text-sm">

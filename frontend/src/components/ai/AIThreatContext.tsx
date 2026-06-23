@@ -265,7 +265,7 @@ export function AIThreatContext({ analysis }: AIThreatContextProps) {
         (analysis.abusePatterns.velocity || analysis.abusePatterns.connectionType) && (
           <AISection title="Abuse Activity Patterns">
             <AISurface>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {analysis.abusePatterns.velocity && (
                   <div>
                     <div className="text-xs text-text-muted">Abuse Velocity</div>

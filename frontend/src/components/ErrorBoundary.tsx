@@ -81,13 +81,13 @@ export class ErrorBoundary extends Component<Props, State> {
             <div className="flex justify-center space-x-3">
               <button
                 onClick={this.handleRetry}
-                className="btn-primary"
+                className="rounded-input border border-signal/40 bg-signal/15 px-4 py-2 font-mono text-sm text-signal hover:bg-signal/25 focus:outline-none focus-visible:ring-2 focus-visible:ring-signal/60 transition-colors"
               >
                 Try Again
               </button>
               <button
                 onClick={() => window.location.reload()}
-                className="btn-secondary"
+                className="rounded-input border border-border bg-glass/40 px-4 py-2 font-mono text-sm text-text-muted hover:text-text focus:outline-none focus-visible:ring-2 focus-visible:ring-border/60 transition-colors"
               >
                 Refresh Page
               </button>

@@ -95,7 +95,8 @@ export function BulkLookup({ onResultSelect }: BulkLookupProps) {
     <div className="space-y-6 animate-panel-in">
       {/* Input panel */}
       <GlassPanel accent="scan" className="p-6">
-        <h3 className="font-display text-xl font-semibold text-text flex items-center gap-2 mb-5">
+        <p className="section-heading mb-1">Bulk</p>
+        <h3 className="font-display text-xl font-semibold text-text flex items-center gap-2 mb-5 mt-1">
           <svg
             className="w-5 h-5 text-scan"
             fill="none"

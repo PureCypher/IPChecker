@@ -19,8 +19,11 @@ export function WhoisSearchBar({ onSearch, isLoading }: WhoisSearchBarProps) {
 
   return (
     <GlassPanel className="p-6 space-y-4">
-      <h3 className="font-display text-xl font-semibold text-text">// WHOIS LOOKUP</h3>
-      <form onSubmit={handleSubmit} className="flex gap-3">
+      <div>
+        <p className="section-heading">WHOIS</p>
+        <h3 className="mt-1 font-display text-xl font-semibold text-text">WHOIS Lookup</h3>
+      </div>
+      <form onSubmit={handleSubmit} className="flex flex-col gap-3 sm:flex-row">
         <input
           type="text"
           value={input}

@@ -17,7 +17,7 @@ interface BulkResultsPanelProps {
 }
 
 const EXPORT_BTN =
-  'rounded-input border border-border bg-glass px-3 py-1 font-mono text-xs text-text-muted ' +
+  'rounded-input border border-border bg-glass px-3 py-2 font-mono text-xs text-text-muted ' +
   'hover:text-text hover:border-scan/40 hover:bg-scan/5 ' +
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-scan/50 transition-colors';
 
@@ -49,11 +49,11 @@ export function BulkResultsPanel({ results, onResultSelect, onExport }: BulkResu
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-border">
-              <th className="section-heading text-left py-2 pr-4 font-normal">IP</th>
-              <th className="section-heading text-left py-2 pr-4 font-normal">Location</th>
-              <th className="section-heading text-left py-2 pr-4 font-normal">Org</th>
-              <th className="section-heading text-left py-2 pr-4 font-normal">Risk</th>
-              <th className="section-heading text-left py-2 font-normal">Action</th>
+              <th scope="col" className="font-mono text-[0.8rem] uppercase tracking-[0.1em] text-text-muted text-left py-2 pr-4 font-normal">IP</th>
+              <th scope="col" className="font-mono text-[0.8rem] uppercase tracking-[0.1em] text-text-muted text-left py-2 pr-4 font-normal">Location</th>
+              <th scope="col" className="font-mono text-[0.8rem] uppercase tracking-[0.1em] text-text-muted text-left py-2 pr-4 font-normal">Org</th>
+              <th scope="col" className="font-mono text-[0.8rem] uppercase tracking-[0.1em] text-text-muted text-left py-2 pr-4 font-normal">Risk</th>
+              <th scope="col" className="font-mono text-[0.8rem] uppercase tracking-[0.1em] text-text-muted text-left py-2 font-normal">Action</th>
             </tr>
           </thead>
           <tbody>
@@ -64,9 +64,9 @@ export function BulkResultsPanel({ results, onResultSelect, onExport }: BulkResu
               >
                 <td className="py-3 pr-4 font-mono text-xs">
                   {result.success ? (
-                    <span className="text-scan">{result.ip}</span>
+                    <span className="text-scan">✓ {result.ip}</span>
                   ) : (
-                    <span className="text-alert">{result.ip}</span>
+                    <span className="text-alert">✕ {result.ip}</span>
                   )}
                 </td>
                 <td className="py-3 pr-4 font-mono text-xs text-text-muted">

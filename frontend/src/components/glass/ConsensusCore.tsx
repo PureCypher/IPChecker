@@ -173,7 +173,7 @@ export function ConsensusCore({
             <span
               key={node.index}
               className={`absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full ${
-                node.isIgniting ? 'animate-ignite' : ''
+                !prefersReducedMotion && node.isIgniting ? 'animate-ignite' : ''
               }`}
               style={{
                 left: `${node.left}%`,

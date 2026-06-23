@@ -185,7 +185,11 @@ export function VerdictCard({
           {sourceVariant && <StatusBadge variant={sourceVariant} />}
 
           {isStreaming ? (
-            <span className="font-mono text-[0.7rem] uppercase tracking-[0.06em] text-text-muted">
+            <span
+              aria-live="polite"
+              aria-atomic="true"
+              className="font-mono text-[0.7rem] uppercase tracking-[0.06em] text-text-muted"
+            >
               {progress}/{total} providers reported
             </span>
           ) : (

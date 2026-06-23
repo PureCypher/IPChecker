@@ -31,7 +31,7 @@ export function GeofencePanel(): JSX.Element {
             >
               URL to check
             </label>
-            <div className="flex gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row">
               <input
                 id="geofence-url"
                 type="url"
@@ -53,7 +53,7 @@ export function GeofencePanel(): JSX.Element {
                 type="submit"
                 disabled={stream.isStreaming || !url.trim()}
                 className={[
-                  'rounded-input border border-signal/30 bg-signal/10 px-4 py-2',
+                  'shrink-0 rounded-input border border-signal/30 bg-signal/10 px-4 py-2',
                   'font-mono text-sm text-signal',
                   'transition-colors duration-150',
                   'hover:border-signal/50 hover:bg-signal/20',
@@ -69,7 +69,7 @@ export function GeofencePanel(): JSX.Element {
                   type="button"
                   onClick={stream.cancel}
                   className={[
-                    'rounded-input border border-border px-3 py-2',
+                    'shrink-0 rounded-input border border-border px-3 py-2',
                     'font-mono text-sm text-text-muted',
                     'transition-colors duration-150',
                     'hover:border-alert/40 hover:text-alert',

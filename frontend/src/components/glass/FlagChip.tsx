@@ -115,7 +115,7 @@ export function FlagChip({ label, active, color, onToggle }: FlagChipProps) {
   }
 
   return (
-    <span className={className} role="status" aria-label={accessibleLabel}>
+    <span className={className} role="img" aria-label={accessibleLabel}>
       <HexagonGlyph filled={active} />
       <span>{label}</span>
     </span>

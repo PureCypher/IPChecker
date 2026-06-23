@@ -39,11 +39,12 @@ export function MapView({ latitude, longitude, city, country, ip }: MapViewProps
     }).addTo(map);
 
     // Custom marker icon
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const customIcon = L.divIcon({
       className: 'custom-marker',
       html: `
         <div class="relative">
-          <div class="absolute -top-4 -left-4 w-8 h-8 rounded-full opacity-30 animate-ping" style="background: ${chartTheme.scan};"></div>
+          <div class="absolute -top-4 -left-4 w-8 h-8 rounded-full opacity-30 ${reduce ? '' : 'animate-ping'}" style="background: ${chartTheme.scan};"></div>
           <div class="absolute -top-3 -left-3 w-6 h-6 rounded-full flex items-center justify-center" style="background: ${chartTheme.scan};">
             <div class="w-3 h-3 bg-white rounded-full"></div>
           </div>
@@ -90,10 +91,16 @@ export function MapView({ latitude, longitude, city, country, ip }: MapViewProps
     };
   }, [latitude, longitude, city, country, ip]);
 
+  const ariaLabel = ip
+    ? `Map showing approximate location of ${ip}`
+    : `Map showing approximate location of ${latitude.toFixed(4)}, ${longitude.toFixed(4)}`;
+
   return (
     <div className="relative">
       <div
         ref={mapRef}
+        role="region"
+        aria-label={ariaLabel}
         className="h-64 w-full rounded-lg overflow-hidden border border-border"
         style={{ background: chartTheme.void }}
       />

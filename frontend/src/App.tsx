@@ -287,7 +287,7 @@ function AppContent() {
               >
                 API Documentation
               </a>
-              <span className="text-border">|</span>
+              <span className="text-border" aria-hidden="true">|</span>
               <StatusBadge variant="live" label="AI-Powered" />
             </div>
             <div className="flex items-center space-x-4 mt-2 md:mt-0">

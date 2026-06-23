@@ -17,10 +17,10 @@ describe('FlagChip', () => {
     expect(chip).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('renders a non-interactive status chip with an accessible label when no handler is given', () => {
+  it('renders a non-interactive img chip with an accessible label when no handler is given', () => {
     render(<FlagChip label="Hosting" active={false} />);
 
-    const chip = screen.getByRole('status');
+    const chip = screen.getByRole('img', { name: 'Hosting inactive' });
     expect(chip).toHaveAttribute('aria-label', 'Hosting inactive');
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });

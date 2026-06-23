@@ -179,7 +179,7 @@ export function ResultsSection({ result, error, llmStatus = 'idle' }: ResultsSec
 
         {/* ── GEO panel ── */}
         {(locationParts.length > 0 || result.location?.coordinates) && (
-          <GlassPanel accent="scan" className="rounded-panel p-6">
+          <GlassPanel accent="scan" className="animate-panel-in rounded-panel p-6">
             <h4 className="mb-4 flex items-center space-x-2 font-display text-lg font-semibold uppercase tracking-tight text-text">
               <svg
                 className="h-5 w-5 text-scan"
@@ -245,7 +245,7 @@ export function ResultsSection({ result, error, llmStatus = 'idle' }: ResultsSec
                   ? 'amber'
                   : 'signal'
             }
-            className="rounded-panel p-6"
+            className="animate-panel-in rounded-panel p-6"
           >
             <h4 className="mb-4 font-display text-lg font-semibold uppercase tracking-tight text-text">
               Threat Intelligence
@@ -278,7 +278,7 @@ export function ResultsSection({ result, error, llmStatus = 'idle' }: ResultsSec
         )}
 
         {/* ── FLAGS panel ── */}
-        <GlassPanel accent="scan" className="rounded-panel p-6">
+        <GlassPanel accent="scan" className="animate-panel-in rounded-panel p-6">
           <h4 className="mb-4 font-display text-lg font-semibold uppercase tracking-tight text-text">
             Network Flags
           </h4>
@@ -303,7 +303,7 @@ export function ResultsSection({ result, error, llmStatus = 'idle' }: ResultsSec
         </GlassPanel>
 
         {/* ── Provider Details panel ── */}
-        <GlassPanel accent="signal" className="rounded-panel p-6">
+        <GlassPanel accent="signal" className="animate-panel-in rounded-panel p-6">
           <h4 className="mb-4 font-display text-lg font-semibold uppercase tracking-tight text-text">
             Provider Details
           </h4>

@@ -22,22 +22,22 @@ export function RegionResultsTable({ results, verdict }: Props): JSX.Element {
       <table className="w-full text-left text-sm">
         <thead>
           <tr className="border-b border-border">
-            <th className="px-3 py-2 font-mono text-xs uppercase tracking-wide text-text-muted">
+            <th scope="col" className="px-3 py-2 font-mono text-xs uppercase tracking-wide text-text-muted">
               Region
             </th>
-            <th className="px-3 py-2 font-mono text-xs uppercase tracking-wide text-text-muted">
+            <th scope="col" className="px-3 py-2 font-mono text-xs uppercase tracking-wide text-text-muted">
               Status
             </th>
-            <th className="px-3 py-2 font-mono text-xs uppercase tracking-wide text-text-muted">
+            <th scope="col" className="px-3 py-2 font-mono text-xs uppercase tracking-wide text-text-muted">
               Final URL
             </th>
-            <th className="px-3 py-2 font-mono text-xs uppercase tracking-wide text-text-muted">
+            <th scope="col" className="px-3 py-2 font-mono text-xs uppercase tracking-wide text-text-muted">
               Body hash
             </th>
-            <th className="px-3 py-2 font-mono text-xs uppercase tracking-wide text-text-muted">
+            <th scope="col" className="px-3 py-2 font-mono text-xs uppercase tracking-wide text-text-muted">
               TTFB
             </th>
-            <th className="px-3 py-2 font-mono text-xs uppercase tracking-wide text-text-muted">
+            <th scope="col" className="px-3 py-2 font-mono text-xs uppercase tracking-wide text-text-muted">
               Flags
             </th>
           </tr>
