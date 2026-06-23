@@ -219,7 +219,8 @@ export class ReverseDnsService {
 
   async resolveStream(
     ips: string[],
-    onResult: (result: ReverseDnsResult) => void
+    onResult: (result: ReverseDnsResult) => void,
+    signal?: AbortSignal
   ): Promise<ReverseDnsSummary> {
     const startMs = Date.now();
     const uniqueIps = [...new Set(ips)];
@@ -229,6 +230,7 @@ export class ReverseDnsService {
     await Promise.all(
       uniqueIps.map((ip) =>
         limit(async () => {
+          if (signal?.aborted) return;
           const result = await this.resolve(ip);
           results.push(result);
           onResult(result);

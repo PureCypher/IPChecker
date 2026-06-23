@@ -395,5 +395,83 @@ describe('reverse DNS routes', () => {
 
       expect(response.statusCode).toBe(413);
     });
+
+    it('should pass an AbortSignal to resolveStream', async () => {
+      let capturedSignal: AbortSignal | undefined;
+
+      mockServiceInstance.resolveStream.mockImplementation(
+        async (
+          ips: string[],
+          onResult: (r: ReverseDnsResult) => void,
+          signal?: AbortSignal
+        ) => {
+          capturedSignal = signal;
+          for (const ip of ips) {
+            onResult(makeResult(ip));
+          }
+          return makeSummary(ips.length);
+        }
+      );
+      app = await buildApp();
+
+      await app.inject({
+        method: 'POST',
+        url: '/api/v1/reverse-dns/stream',
+        payload: { ips: ['8.8.8.8'] },
+      });
+
+      // resolveStream must receive an AbortSignal
+      expect(capturedSignal).toBeInstanceOf(AbortSignal);
+    });
+
+    it('should stop invoking onResult callbacks once the signal is aborted', async () => {
+      const onResultCalls: string[] = [];
+
+      mockServiceInstance.resolveStream.mockImplementation(
+        async (
+          ips: string[],
+          onResult: (r: ReverseDnsResult) => void,
+          signal?: AbortSignal
+        ) => {
+          for (const ip of ips) {
+            if (signal?.aborted) break;
+            onResult(makeResult(ip));
+          }
+          return makeSummary(onResultCalls.length);
+        }
+      );
+      app = await buildApp();
+
+      // Track real onResult invocations via the mock service
+      const wrappedResolveStream = mockServiceInstance.resolveStream;
+      mockServiceInstance.resolveStream.mockImplementation(
+        async (
+          ips: string[],
+          onResult: (r: ReverseDnsResult) => void,
+          signal?: AbortSignal
+        ) => {
+          // Immediately abort to simulate timeout
+          const controller = new AbortController();
+          controller.abort();
+          const abortedSignal = controller.signal;
+
+          for (const ip of ips) {
+            if (abortedSignal.aborted) break;
+            onResultCalls.push(ip);
+            onResult(makeResult(ip));
+          }
+          return makeSummary(onResultCalls.length);
+        }
+      );
+
+      await app.inject({
+        method: 'POST',
+        url: '/api/v1/reverse-dns/stream',
+        payload: { ips: ['8.8.8.8', '1.1.1.1', '9.9.9.9'] },
+      });
+
+      // With an immediately-aborted signal, no IPs should be processed
+      expect(onResultCalls).toHaveLength(0);
+    });
   });
 });

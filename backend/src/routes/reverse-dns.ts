@@ -230,9 +230,19 @@ export async function reverseDnsRoutes(fastify: FastifyInstance): Promise<void> 
 
       const raw = reply.raw;
       let clientDisconnected = false;
+
+      const abortController = new AbortController();
       request.raw.on('close', () => {
         clientDisconnected = true;
+        abortController.abort();
       });
+
+      let streamEnded = false;
+      const endStream = () => {
+        if (streamEnded || raw.writableEnded) return;
+        streamEnded = true;
+        try { raw.end(); } catch { /* ignore */ }
+      };
 
       const sendEvent = (eventType: string, data: unknown): void => {
         if (clientDisconnected) return;
@@ -258,14 +268,15 @@ export async function reverseDnsRoutes(fastify: FastifyInstance): Promise<void> 
       const streamTimeout = setTimeout(() => {
         streamTimedOut = true;
         clientDisconnected = true;
+        abortController.abort();
         try {
           raw.write(
             `data: ${JSON.stringify({ event: 'dns_error', error: 'Stream timeout exceeded' })}\n\n`
           );
-          raw.end();
         } catch {
           // ignore
         }
+        endStream();
       }, config.reverseDnsStreamTimeoutMs);
 
       try {
@@ -282,11 +293,15 @@ export async function reverseDnsRoutes(fastify: FastifyInstance): Promise<void> 
         }
 
         // 8. Stream valid IP lookups
-        const summary = await service.resolveStream(uniqueIps, (result) => {
-          if (!streamTimedOut) {
-            sendEvent('dns_result', result);
-          }
-        });
+        const summary = await service.resolveStream(
+          uniqueIps,
+          (result) => {
+            if (!streamTimedOut) {
+              sendEvent('dns_result', result);
+            }
+          },
+          abortController.signal
+        );
 
         if (!streamTimedOut && !clientDisconnected) {
           // Augment summary with rejected counts
@@ -302,15 +317,15 @@ export async function reverseDnsRoutes(fastify: FastifyInstance): Promise<void> 
           sendEvent('dns_complete', augmented);
         }
 
-        raw.end();
+        endStream();
       } catch (err) {
         logger.error({ err }, 'Reverse DNS stream failed');
         if (!clientDisconnected && !streamTimedOut) {
           sendEvent('dns_error', {
             error: err instanceof Error ? err.message : 'Unknown error',
           });
-          raw.end();
         }
+        endStream();
       } finally {
         clearInterval(heartbeatInterval);
         clearTimeout(streamTimeout);
