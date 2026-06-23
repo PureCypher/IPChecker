@@ -38,6 +38,14 @@ function buildClipboardText(results: ReverseDnsResult[]): string {
     .join('\n');
 }
 
+const baseButtonClass = [
+  'flex items-center gap-1.5 px-3 py-1.5 rounded-input text-xs font-mono font-medium transition-colors',
+  'border border-border bg-glass text-text',
+  'hover:border-scan/40 hover:text-scan',
+  'disabled:opacity-40 disabled:cursor-not-allowed',
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/60 focus-visible:ring-offset-1 focus-visible:ring-offset-void',
+].join(' ');
+
 export function ReverseDnsExport({ results, disabled = false }: ReverseDnsExportProps) {
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
 
@@ -63,21 +71,19 @@ export function ReverseDnsExport({ results, disabled = false }: ReverseDnsExport
     }
   };
 
-  const baseButtonClass =
-    'flex items-center space-x-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors ' +
-    'border border-dark-border bg-dark-surface text-dark-text-primary ' +
-    'hover:bg-dark-hover disabled:opacity-40 disabled:cursor-not-allowed';
+  const isDisabled = disabled || results.length === 0;
 
   return (
-    <div className="flex items-center space-x-2">
+    <div className="flex items-center gap-2">
       {/* CSV download */}
       <button
         onClick={handleExportCsv}
-        disabled={disabled || results.length === 0}
+        disabled={isDisabled}
         className={baseButtonClass}
         title="Download as CSV"
       >
-        <svg className="w-4 h-4 text-dark-accent-green" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        {/* Table icon */}
+        <svg className="w-3.5 h-3.5 text-signal" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -91,11 +97,12 @@ export function ReverseDnsExport({ results, disabled = false }: ReverseDnsExport
       {/* JSON download */}
       <button
         onClick={handleExportJson}
-        disabled={disabled || results.length === 0}
+        disabled={isDisabled}
         className={baseButtonClass}
         title="Download as JSON"
       >
-        <svg className="w-4 h-4 text-dark-accent-blue" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        {/* Document icon */}
+        <svg className="w-3.5 h-3.5 text-scan" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -109,27 +116,27 @@ export function ReverseDnsExport({ results, disabled = false }: ReverseDnsExport
       {/* Copy to clipboard */}
       <button
         onClick={handleCopy}
-        disabled={disabled || results.length === 0}
+        disabled={isDisabled}
         className={baseButtonClass}
         title="Copy to clipboard (tab-separated)"
       >
         {copyStatus === 'copied' ? (
           <>
-            <svg className="w-4 h-4 text-dark-accent-green" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg className="w-3.5 h-3.5 text-signal" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
             </svg>
-            <span className="text-dark-accent-green">Copied</span>
+            <span className="text-signal">Copied</span>
           </>
         ) : copyStatus === 'error' ? (
           <>
-            <svg className="w-4 h-4 text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg className="w-3.5 h-3.5 text-alert" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
             </svg>
-            <span className="text-red-400">Failed</span>
+            <span className="text-alert">Failed</span>
           </>
         ) : (
           <>
-            <svg className="w-4 h-4 text-dark-text-secondary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg className="w-3.5 h-3.5" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path
                 strokeLinecap="round"
                 strokeLinejoin="round"

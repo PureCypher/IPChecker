@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useState, Fragment } from 'react';
 import type { GeofenceFetchResult, GeofenceVerdict } from '@ipintel/shared';
+import { GlassPanel } from '../glass/GlassPanel.js';
 
 interface Props {
   results: GeofenceFetchResult[];
@@ -8,22 +9,37 @@ interface Props {
 
 export function RegionResultsTable({ results, verdict }: Props): JSX.Element {
   const [openRow, setOpenRow] = useState<string | null>(null);
+
   if (results.length === 0) {
-    return <div className="text-dark-text-muted text-sm">Waiting for results…</div>;
+    return <div className="font-sans text-sm text-text-muted">Waiting for results…</div>;
   }
+
   const sigs = verdict?.divergencePerRegion ?? {};
   const torBlocked = new Set(verdict?.torBlockedRegions ?? []);
+
   return (
-    <div className="overflow-x-auto rounded border border-dark-border">
+    <GlassPanel accent="scan" className="overflow-x-auto p-0">
       <table className="w-full text-left text-sm">
-        <thead className="bg-dark-surface/40 text-dark-text-secondary">
-          <tr>
-            <th className="px-3 py-2">Region</th>
-            <th className="px-3 py-2">Status</th>
-            <th className="px-3 py-2">Final URL</th>
-            <th className="px-3 py-2">Body hash</th>
-            <th className="px-3 py-2">TTFB</th>
-            <th className="px-3 py-2">Flags</th>
+        <thead>
+          <tr className="border-b border-border">
+            <th className="px-3 py-2 font-mono text-xs uppercase tracking-wide text-text-muted">
+              Region
+            </th>
+            <th className="px-3 py-2 font-mono text-xs uppercase tracking-wide text-text-muted">
+              Status
+            </th>
+            <th className="px-3 py-2 font-mono text-xs uppercase tracking-wide text-text-muted">
+              Final URL
+            </th>
+            <th className="px-3 py-2 font-mono text-xs uppercase tracking-wide text-text-muted">
+              Body hash
+            </th>
+            <th className="px-3 py-2 font-mono text-xs uppercase tracking-wide text-text-muted">
+              TTFB
+            </th>
+            <th className="px-3 py-2 font-mono text-xs uppercase tracking-wide text-text-muted">
+              Flags
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -36,67 +52,117 @@ export function RegionResultsTable({ results, verdict }: Props): JSX.Element {
                 : r.error
                   ? ['error']
                   : ['—'];
+
+            const isOpen = openRow === r.region;
+            const hasError = Boolean(r.error) || torBlocked.has(r.region);
+
             return (
-              <tr
-                key={r.region}
-                className="border-t border-dark-border hover:bg-dark-surface/40 cursor-pointer"
-                onClick={() => setOpenRow(openRow === r.region ? null : r.region)}
-              >
-                <td className="px-3 py-2 font-mono uppercase">{r.region}</td>
-                <td className="px-3 py-2">{r.status ?? '—'}</td>
-                <td className="px-3 py-2 truncate max-w-md">{r.finalUrl ?? r.error ?? '—'}</td>
-                <td className="px-3 py-2 font-mono text-xs">{r.bodyHash?.slice(0, 8) ?? '—'}</td>
-                <td className="px-3 py-2">{r.ttfbMs != null ? `${r.ttfbMs} ms` : '—'}</td>
-                <td className="px-3 py-2">
-                  <div className="flex gap-1 flex-wrap">
-                    {flagText.map((f) => (
-                      <span key={f} className="px-1.5 py-0.5 rounded bg-dark-surface text-xs">
-                        {f}
-                      </span>
-                    ))}
-                  </div>
-                </td>
-              </tr>
+              <Fragment key={r.region}>
+                <tr
+                  className={[
+                    'border-t border-border cursor-pointer transition-colors duration-100',
+                    'hover:bg-glass/30',
+                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-signal',
+                    hasError ? 'text-alert' : 'text-text',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                  onClick={() => setOpenRow(isOpen ? null : r.region)}
+                  role="button"
+                  tabIndex={0}
+                  aria-expanded={isOpen}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setOpenRow(isOpen ? null : r.region);
+                    }
+                  }}
+                >
+                  <td className="px-3 py-2 font-mono text-xs uppercase text-scan">
+                    {r.region}
+                  </td>
+                  <td className="px-3 py-2 font-mono text-xs">{r.status ?? '—'}</td>
+                  <td className="max-w-xs truncate px-3 py-2 font-mono text-xs">
+                    {r.finalUrl ?? r.error ?? '—'}
+                  </td>
+                  <td className="px-3 py-2 font-mono text-xs text-text-muted">
+                    {r.bodyHash?.slice(0, 8) ?? '—'}
+                  </td>
+                  <td className="px-3 py-2 font-mono text-xs">
+                    {r.ttfbMs != null ? `${r.ttfbMs} ms` : '—'}
+                  </td>
+                  <td className="px-3 py-2">
+                    <div className="flex flex-wrap gap-1">
+                      {flagText.map((f) => (
+                        <span
+                          key={f}
+                          className="rounded-pill border border-border bg-glass/40 px-2 py-0.5 font-mono text-[0.65rem] text-text-muted"
+                        >
+                          {f}
+                        </span>
+                      ))}
+                    </div>
+                  </td>
+                </tr>
+                {isOpen && (
+                  <tr className="border-t border-border">
+                    <td colSpan={6} className="bg-void px-3 py-0">
+                      <DetailRow result={r} />
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
             );
           })}
         </tbody>
       </table>
-      {openRow && (
-        <DetailRow result={results.find((r) => r.region === openRow)!} />
-      )}
-    </div>
+    </GlassPanel>
   );
 }
 
 function DetailRow({ result }: { result: GeofenceFetchResult }): JSX.Element {
   return (
-    <div className="border-t border-dark-border bg-dark-surface/20 p-3 text-xs">
-      <div className="font-semibold mb-2">Details — {result.region}</div>
+    <div className="py-3 text-xs">
+      <div className="mb-2 font-mono text-[0.7rem] uppercase tracking-wide text-scan">
+        // Details — {result.region}
+      </div>
       {result.error ? (
-        <pre className="text-red-300">{result.error}</pre>
+        <pre className="font-mono text-alert">{result.error}</pre>
       ) : (
         <>
           {result.redirectChain.length > 0 && (
-            <div className="mb-2">
-              <div className="font-medium mb-1">Redirect chain</div>
-              <ol className="list-decimal pl-5">
+            <div className="mb-3">
+              <div className="mb-1 font-mono text-[0.7rem] uppercase tracking-wide text-text-muted">
+                Redirect chain
+              </div>
+              <ol className="list-decimal pl-5 font-mono text-text-muted">
                 {result.redirectChain.map((h, i) => (
-                  <li key={i}>{h.status} → {h.location}</li>
+                  <li key={i}>
+                    <span className="text-amber">{h.status}</span>
+                    {' → '}
+                    <span className="text-scan">{h.location}</span>
+                  </li>
                 ))}
               </ol>
             </div>
           )}
-          <div className="mb-2">
-            <div className="font-medium mb-1">Headers</div>
-            <pre className="whitespace-pre-wrap break-words">
+          <div className="mb-3">
+            <div className="mb-1 font-mono text-[0.7rem] uppercase tracking-wide text-text-muted">
+              Headers
+            </div>
+            <pre className="whitespace-pre-wrap break-words font-mono text-text-muted">
               {Object.entries(result.headers ?? {})
                 .map(([k, v]) => `${k}: ${v}`)
                 .join('\n')}
             </pre>
           </div>
           <div>
-            <div className="font-medium mb-1">Body snippet</div>
-            <pre className="whitespace-pre-wrap break-words">{result.bodySnippet}</pre>
+            <div className="mb-1 font-mono text-[0.7rem] uppercase tracking-wide text-text-muted">
+              Body snippet
+            </div>
+            <pre className="whitespace-pre-wrap break-words font-mono text-text-muted">
+              {result.bodySnippet}
+            </pre>
           </div>
         </>
       )}

@@ -1,5 +1,6 @@
 import { useState, useRef, useCallback } from 'react';
 import { extractIpsFromFile, type CsvParseResult, type CsvParseError } from '../../utils/csv-ip-extractor';
+import { GlassPanel } from '../glass/GlassPanel.js';
 
 interface CsvDropZoneProps {
   onIpsExtracted: (ips: string[], fileName: string, count: number) => void;
@@ -93,8 +94,9 @@ export function CsvDropZone({ onIpsExtracted, disabled = false }: CsvDropZonePro
     <div className="space-y-2">
       <div
         role="button"
-        tabIndex={0}
+        tabIndex={disabled ? -1 : 0}
         aria-label="Upload CSV or text file with IP addresses"
+        aria-disabled={disabled}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
@@ -102,25 +104,32 @@ export function CsvDropZone({ onIpsExtracted, disabled = false }: CsvDropZonePro
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') handleClick();
         }}
-        className={`
-          relative flex flex-col items-center justify-center gap-2 py-6 px-4
-          border-2 border-dashed rounded-lg cursor-pointer transition-colors
-          ${disabled ? 'opacity-40 cursor-not-allowed' : ''}
-          ${
-            isDragOver
-              ? 'border-dark-accent-blue bg-dark-accent-blue/10'
-              : 'border-dark-border hover:border-dark-text-muted hover:bg-dark-bg/50'
-          }
-        `}
+        className={[
+          'relative flex flex-col items-center justify-center gap-2 py-6 px-4',
+          'border-2 border-dashed rounded-panel cursor-pointer transition-colors',
+          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/60 focus-visible:ring-offset-2 focus-visible:ring-offset-void',
+          disabled ? 'opacity-40 cursor-not-allowed pointer-events-none' : '',
+          isDragOver
+            ? 'border-scan/60 bg-scan/10 ring-2 ring-scan/20'
+            : 'border-border bg-void hover:border-text-muted hover:bg-glass/30',
+        ]
+          .filter(Boolean)
+          .join(' ')}
       >
         {isProcessing ? (
-          <svg className="animate-spin h-6 w-6 text-dark-accent-blue" viewBox="0 0 24 24" fill="none">
+          <svg
+            className="animate-spin h-6 w-6 text-scan"
+            aria-label="Processing file"
+            viewBox="0 0 24 24"
+            fill="none"
+          >
             <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
             <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
           </svg>
         ) : (
           <svg
-            className={`w-6 h-6 ${isDragOver ? 'text-dark-accent-blue' : 'text-dark-text-muted'}`}
+            className={`w-6 h-6 ${isDragOver ? 'text-scan' : 'text-text-muted'}`}
+            aria-hidden="true"
             fill="none"
             stroke="currentColor"
             viewBox="0 0 24 24"
@@ -133,14 +142,15 @@ export function CsvDropZone({ onIpsExtracted, disabled = false }: CsvDropZonePro
             />
           </svg>
         )}
-        <span className="text-sm text-dark-text-muted">
+
+        <span className={`text-sm font-sans ${isDragOver ? 'text-scan' : 'text-text-muted'}`}>
           {isProcessing
             ? 'Processing file...'
             : isDragOver
               ? 'Drop file here'
               : 'Drop a CSV / TXT file or click to browse'}
         </span>
-        <span className="text-xs text-dark-text-muted/60">
+        <span className="text-xs font-mono text-text-muted/60">
           Supports .csv, .tsv, .txt — IP column auto-detected
         </span>
 
@@ -155,17 +165,25 @@ export function CsvDropZone({ onIpsExtracted, disabled = false }: CsvDropZonePro
       </div>
 
       {error && (
-        <p className="text-xs text-red-400 flex items-center gap-1.5">
-          <svg className="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-            />
-          </svg>
-          {error}
-        </p>
+        <GlassPanel accent="alert" className="px-3 py-2">
+          <p className="text-xs font-mono text-alert flex items-center gap-1.5">
+            <svg
+              className="w-3.5 h-3.5 shrink-0"
+              aria-hidden="true"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+              />
+            </svg>
+            <span role="alert">{error}</span>
+          </p>
+        </GlassPanel>
       )}
     </div>
   );
