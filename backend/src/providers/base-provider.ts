@@ -10,6 +10,7 @@ import { ProviderHttpError } from './provider-error.js';
 import { getEnvNumber } from '../utils/helpers.js';
 import { captureException } from '../config/sentry.js';
 import { metrics } from '../utils/metrics.js';
+import { normalizeCoordinate } from '../utils/coordinates.js';
 
 /**
  * Base provider class with circuit breaker and retry logic
@@ -67,6 +68,14 @@ export abstract class BaseProvider implements Provider {
 
       return {
         ...result,
+        // Providers are untrusted input — coerce coords to finite-number-or-null so
+        // string/NaN values can't break fast-json-stringify on the bulk response.
+        ...(result.latitude !== undefined
+          ? { latitude: normalizeCoordinate(result.latitude) }
+          : {}),
+        ...(result.longitude !== undefined
+          ? { longitude: normalizeCoordinate(result.longitude) }
+          : {}),
         provider: this.config.name,
         success: true,
         latencyMs,
