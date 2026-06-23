@@ -41,6 +41,10 @@ export class ApiClient {
       return response;
     } catch (error) {
       if (error instanceof Error && error.name === 'AbortError') {
+        // A user-initiated external abort must propagate as AbortError, not a timeout.
+        if (options.signal?.aborted) {
+          throw error;
+        }
         throw new ApiError(
           'Request timed out. Please try again.',
           'TIMEOUT',
