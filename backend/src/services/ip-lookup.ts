@@ -26,6 +26,7 @@ export class IpLookupService {
   private readonly globalTimeoutMs: number;
   private readonly llmEnabled: boolean;
   private pendingLookups: Map<string, Promise<CorrelatedIpRecord>>;
+  private backgroundRefreshes: Set<string>;
 
   constructor() {
     this.cache = new CacheService();
@@ -37,6 +38,7 @@ export class IpLookupService {
     this.globalTimeoutMs = getEnvNumber('LOOKUP_GLOBAL_TIMEOUT_MS', 5000);
     this.llmEnabled = getEnvBool('LLM_ENABLED', true);
     this.pendingLookups = new Map();
+    this.backgroundRefreshes = new Set();
   }
 
   /**
@@ -187,14 +189,15 @@ export class IpLookupService {
 
   /** Single-flight background re-query for a stale cache read (stale-while-revalidate). */
   private refreshInBackground(ip: string): void {
-    const key = `${ip}:background`;
-    if (this.pendingLookups.has(key)) return; // already refreshing
-    const promise = this.executeProviderLookup(ip, false).catch((err) => {
-      logger.warn({ err, ip }, 'Background stale refresh failed');
-      return undefined as unknown as CorrelatedIpRecord;
-    });
-    this.pendingLookups.set(key, promise);
-    void promise.finally(() => this.pendingLookups.delete(key));
+    if (this.backgroundRefreshes.has(ip)) return; // single-flight
+    this.backgroundRefreshes.add(ip);
+    void this.executeProviderLookup(ip, false)
+      .catch((err) => {
+        logger.warn({ err, ip }, 'Background stale refresh failed');
+      })
+      .finally(() => {
+        this.backgroundRefreshes.delete(ip);
+      });
   }
 
   /**
