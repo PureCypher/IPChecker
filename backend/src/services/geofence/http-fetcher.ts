@@ -49,13 +49,14 @@ export async function performFetch(
       signal.removeEventListener('abort', onAbort);
       return errorResult(region, `fetch failed: ${(err as Error).message}`, start);
     }
-    clearTimeout(timer);
-    signal.removeEventListener('abort', onAbort);
 
+    // Keep timeout active across body read — clear only after body is consumed.
     const status = response.status;
     const location = response.headers.get('location');
 
     if (status >= 300 && status < 400 && location) {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
       redirectChain.push({ status, url: current, location });
       const next = new URL(location, current).toString();
       current = next;
@@ -63,6 +64,8 @@ export async function performFetch(
     }
 
     if (hop === cfg.maxRedirectHops && status >= 300 && status < 400) {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
       return errorResult(region, `Exceeded ${cfg.maxRedirectHops} redirect hops`, start);
     }
 
@@ -70,22 +73,33 @@ export async function performFetch(
     const chunks: Uint8Array[] = [];
     let total = 0;
     let truncated = false;
-    if (reader) {
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        if (!value) continue;
-        if (total + value.length > cfg.bodyMaxBytes) {
-          chunks.push(value.subarray(0, cfg.bodyMaxBytes - total));
-          total = cfg.bodyMaxBytes;
-          truncated = true;
-          try { await reader.cancel(); } catch { /* ignore */ }
-          break;
+    try {
+      if (reader) {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          if (!value) continue;
+          if (total + value.length > cfg.bodyMaxBytes) {
+            chunks.push(value.subarray(0, cfg.bodyMaxBytes - total));
+            total = cfg.bodyMaxBytes;
+            truncated = true;
+            try { await reader.cancel(); } catch { /* ignore */ }
+            break;
+          }
+          chunks.push(value);
+          total += value.length;
         }
-        chunks.push(value);
-        total += value.length;
       }
+    } catch (err) {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+      return errorResult(region, `body read failed: ${(err as Error).message}`, start);
     }
+
+    // Body consumed — safe to release the per-hop timeout.
+    clearTimeout(timer);
+    signal.removeEventListener('abort', onAbort);
+
     const body = Buffer.concat(chunks.map((c) => Buffer.from(c)));
     const bodyText = body.toString('utf8');
     const bodyHash = createHash('sha256').update(body).digest('hex');

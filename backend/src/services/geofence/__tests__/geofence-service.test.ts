@@ -64,4 +64,45 @@ describe('GeofenceService', () => {
     expect(regions).toEqual(['us', 'gb']);
     expect(regions).not.toContain('direct');
   });
+
+  it('emits verdict and done even when one region fetch throws', async () => {
+    const events: Array<{ type: string; data: unknown }> = [];
+    const good = fakeFetcher('us', {});
+    const bad: RegionFetcher = {
+      region: 'eu',
+      fetch: vi.fn(async () => { throw new Error('region down'); }),
+    };
+    const svc = new GeofenceService({ regions: [good, bad], overallTimeoutMs: 1_000 });
+    await svc.run('https://example.com/', (type, data) => events.push({ type, data }));
+    const types = events.map((e) => e.type);
+    expect(types).toContain('verdict');
+    expect(types).toContain('done');
+  });
+
+  it('always emits done exactly once even when all regions fail', async () => {
+    const events: Array<{ type: string; data: unknown }> = [];
+    const bad1: RegionFetcher = { region: 'us', fetch: vi.fn(async () => { throw new Error('us down'); }) };
+    const bad2: RegionFetcher = { region: 'eu', fetch: vi.fn(async () => { throw new Error('eu down'); }) };
+    const svc = new GeofenceService({ regions: [bad1, bad2], overallTimeoutMs: 1_000 });
+    await svc.run('https://example.com/', (type, data) => events.push({ type, data }));
+    const doneEvents = events.filter((e) => e.type === 'done');
+    expect(doneEvents).toHaveLength(1);
+  });
+
+  it('accepts an external AbortSignal and aborts when the signal fires', async () => {
+    const events: Array<{ type: string; data: unknown }> = [];
+    const abortController = new AbortController();
+    const hanging: RegionFetcher = {
+      region: 'us',
+      fetch: (_url, signal) => new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+      }),
+    };
+    const svc = new GeofenceService({ regions: [hanging], overallTimeoutMs: 10_000 });
+    const runPromise = svc.run('https://example.com/', (type, data) => events.push({ type, data }), abortController.signal);
+    abortController.abort();
+    await runPromise;
+    const types = events.map((e) => e.type);
+    expect(types).toContain('done');
+  });
 });

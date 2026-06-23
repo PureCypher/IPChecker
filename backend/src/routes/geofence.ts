@@ -75,7 +75,11 @@ export async function geofenceRoutes(
       });
       const raw = reply.raw;
       let clientDisconnected = false;
-      request.raw.on('close', () => { clientDisconnected = true; });
+      const abortController = new AbortController();
+      request.raw.on('close', () => {
+        clientDisconnected = true;
+        abortController.abort();
+      });
 
       const sendEvent = (eventType: string, data: unknown): void => {
         if (clientDisconnected) return;
@@ -96,7 +100,7 @@ export async function geofenceRoutes(
           regions: torFetchers,
           overallTimeoutMs,
         });
-        await service.run(url, (type, data) => sendEvent(type, data));
+        await service.run(url, (type, data) => sendEvent(type, data), abortController.signal);
       } catch (err) {
         logger.error({ err, url }, 'Geofence stream failed');
         sendEvent('error', { error: err instanceof Error ? err.message : 'unknown error' });
