@@ -318,8 +318,39 @@ export class ProviderManager {
   }
 
   /**
-   * Progress event emitted as each provider completes
+   * Race a provider lookup against a per-provider deadline. If the deadline
+   * wins, return a clean timedOut result. The shared global AbortController
+   * still cancels the in-flight work.
    */
+  private async lookupWithDeadline(
+    provider: Provider,
+    ip: string,
+    signal: AbortSignal,
+    deadlineMs: number
+  ): Promise<ProviderResult> {
+    // Fire 1ms before the global abort so the deadline result wins the race
+    // when a hung provider only resolves on the abort signal.
+    const deadlineFireMs = Math.max(0, deadlineMs - 1);
+    let timer: ReturnType<typeof setTimeout>;
+    const deadline = new Promise<ProviderResult>((resolve) => {
+      timer = setTimeout(
+        () =>
+          resolve({
+            provider: provider.config.name,
+            success: false,
+            latencyMs: deadlineMs,
+            timedOut: true,
+            error: 'Provider exceeded deadline',
+          }),
+        deadlineFireMs
+      );
+    });
+    try {
+      return await Promise.race([provider.lookup(ip, signal), deadline]);
+    } finally {
+      clearTimeout(timer!);
+    }
+  }
 
   /**
    * Query all enabled providers for an IP address
@@ -350,7 +381,7 @@ export class ProviderManager {
       // Query all providers with concurrency control
       const promises = this.providers.map((provider) =>
         limiter(async () => {
-          const result = await provider.lookup(ip, controller.signal);
+          const result = await this.lookupWithDeadline(provider, ip, controller.signal, globalTimeoutMs);
           if (onProgress) {
             completedIndex++;
             onProgress({

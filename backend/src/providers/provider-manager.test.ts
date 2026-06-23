@@ -60,3 +60,45 @@ describe('ProviderManager.queryAll concurrency', () => {
     expect(active.max).toBeGreaterThan(4);
   });
 });
+
+describe('ProviderManager.queryAll deadlines', () => {
+  let pm: ProviderManager;
+  beforeEach(() => {
+    process.env.PROVIDER_CONCURRENCY = '16';
+    pm = new ProviderManager();
+  });
+  afterEach(() => {
+    delete process.env.PROVIDER_CONCURRENCY;
+  });
+
+  it('marks a provider that exceeds the deadline as timedOut without failing the rest', async () => {
+    const fast = {
+      config: { name: 'fast' },
+      isEnabled: () => true,
+      lookup: async (): Promise<ProviderResult> => ({
+        provider: 'fast',
+        success: true,
+        latencyMs: 5,
+      }),
+    };
+    const hang = {
+      config: { name: 'hang' },
+      isEnabled: () => true,
+      // Resolves only when the global abort fires; the per-provider deadline should win first.
+      lookup: (_ip: string, signal: AbortSignal) =>
+        new Promise<ProviderResult>((resolve) => {
+          signal.addEventListener('abort', () =>
+            resolve({ provider: 'hang', success: false, latencyMs: 0, error: 'aborted' })
+          );
+        }),
+    };
+    (pm as unknown as { providers: unknown[] }).providers = [fast, hang];
+
+    const results = await pm.queryAll('8.8.8.8', 100); // 100ms global budget
+
+    const byName = Object.fromEntries(results.map((r) => [r.provider, r]));
+    expect(byName.fast.success).toBe(true);
+    expect(byName.hang.timedOut).toBe(true);
+    expect(byName.hang.success).toBe(false);
+  });
+});
