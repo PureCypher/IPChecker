@@ -1,6 +1,9 @@
 import { useState, useCallback, useRef } from 'react';
 import type { CorrelatedIpRecord } from '@ipintel/shared';
 
+/** Lifecycle of the asynchronous LLM threat analysis (contract C1). */
+export type LlmStatus = 'idle' | 'analyzing' | 'done' | 'unavailable';
+
 export interface StreamingLookupState {
   /** Number of providers that have completed */
   progress: number;
@@ -16,6 +19,14 @@ export interface StreamingLookupState {
   fromCache: boolean;
   /** Names of completed providers */
   completedProviders: Array<{ name: string; success: boolean }>;
+  /**
+   * State of the async AI threat analysis (contract C1):
+   * - `idle`        no analysis requested / not started
+   * - `analyzing`   `llm_start` received, awaiting the `llm_analysis` frame
+   * - `done`        analysis hydrated into `result.metadata.llmAnalysis`
+   * - `unavailable` analysis was requested but failed / returned null
+   */
+  llmStatus: LlmStatus;
 }
 
 interface UseStreamingLookupReturn extends StreamingLookupState {
@@ -42,6 +53,7 @@ export function useStreamingLookup(): UseStreamingLookupReturn {
     error: null,
     fromCache: false,
     completedProviders: [],
+    llmStatus: 'idle',
   });
 
   const eventSourceRef = useRef<EventSource | null>(null);
@@ -93,12 +105,17 @@ export function useStreamingLookup(): UseStreamingLookupReturn {
       }
 
       const data: CorrelatedIpRecord = await response.json();
+      // The non-streaming POST returns the full record in one shot, including
+      // llmAnalysis when it was requested and succeeded.
+      const wantsLlm = options?.includeLLMAnalysis ?? true;
+      const hasLlm = !!data.metadata?.llmAnalysis;
       setState((prev) => ({
         ...prev,
         isStreaming: false,
         result: data,
         progress: prev.total || (data.metadata?.providersQueried ?? 0),
         total: prev.total || (data.metadata?.providersQueried ?? 0),
+        llmStatus: hasLlm ? 'done' : wantsLlm ? 'unavailable' : 'idle',
       }));
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') return;
@@ -124,10 +141,21 @@ export function useStreamingLookup(): UseStreamingLookupReturn {
           if (requestIdRef.current !== myId) return;
           eventSourceRef.current?.close();
           eventSourceRef.current = null;
-          setState((prev) => ({ ...prev, isStreaming: false, error: 'Lookup timed out' }));
+          setState((prev) =>
+            // A hung LLM phase (result already in hand) resolves to 'unavailable'
+            // rather than surfacing a hard lookup error.
+            prev.result
+              ? { ...prev, isStreaming: false, llmStatus: 'unavailable' }
+              : { ...prev, isStreaming: false, error: 'Lookup timed out' }
+          );
         }, WATCHDOG_MS);
       };
       armWatchdog();
+
+      // Whether to expect an async LLM analysis frame (default true, matching the
+      // POST fallback and backend contract). Captured in the onmessage closure so
+      // `lookup_complete` knows whether to keep the stream open for `llm_analysis`.
+      const wantsLlm = options?.includeLLMAnalysis ?? true;
 
       // Reset state
       setState({
@@ -138,6 +166,7 @@ export function useStreamingLookup(): UseStreamingLookupReturn {
         error: null,
         fromCache: false,
         completedProviders: [],
+        llmStatus: 'idle',
       });
 
       // Build SSE URL
@@ -187,24 +216,70 @@ export function useStreamingLookup(): UseStreamingLookupReturn {
                 break;
 
               case 'llm_start':
-                // LLM analysis is starting — no state change needed
+                // LLM analysis has begun; the `llm_analysis` frame will follow.
+                setState((prev) => ({ ...prev, llmStatus: 'analyzing' }));
                 break;
 
-              case 'lookup_complete':
+              case 'lookup_complete': {
+                // The backend always emits lookup_complete BEFORE any llm_analysis
+                // frame. If the record already carries llmAnalysis (e.g. a warm
+                // cache hit), no llm_start/llm_analysis follows — treat it as done.
+                const completed: CorrelatedIpRecord = data.data;
+                const alreadyHasLlm = !!completed?.metadata?.llmAnalysis;
+                // Keep the stream open only when we still expect an llm_analysis frame.
+                const expectLlm = wantsLlm && !alreadyHasLlm;
+
+                setState((prev) => ({
+                  ...prev,
+                  isStreaming: false,
+                  result: completed,
+                  fromCache: !!data.cached,
+                  progress: prev.total || prev.progress,
+                  llmStatus: alreadyHasLlm ? 'done' : expectLlm ? 'analyzing' : 'idle',
+                }));
+
+                if (expectLlm) {
+                  // Re-arm the watchdog so a hung LLM phase eventually resolves to
+                  // 'unavailable' instead of leaving the panel shimmering forever.
+                  armWatchdog();
+                } else {
+                  // Terminal: no LLM frame will arrive, tear the stream down now.
+                  if (watchdogRef.current) {
+                    clearTimeout(watchdogRef.current);
+                    watchdogRef.current = null;
+                  }
+                  eventSource.close();
+                  eventSourceRef.current = null;
+                }
+                break;
+              }
+
+              case 'llm_analysis': {
+                // True terminal frame when an LLM analysis was expected.
                 if (watchdogRef.current) {
                   clearTimeout(watchdogRef.current);
                   watchdogRef.current = null;
                 }
-                setState((prev) => ({
-                  ...prev,
-                  isStreaming: false,
-                  result: data.data,
-                  fromCache: !!data.cached,
-                  progress: prev.total || prev.progress,
-                }));
+                const llm = data.data ?? null;
+                setState((prev) =>
+                  prev.result
+                    ? {
+                        ...prev,
+                        llmStatus: llm ? 'done' : 'unavailable',
+                        result: {
+                          ...prev.result,
+                          metadata: {
+                            ...prev.result.metadata,
+                            llmAnalysis: llm ?? prev.result.metadata?.llmAnalysis,
+                          },
+                        },
+                      }
+                    : prev
+                );
                 eventSource.close();
                 eventSourceRef.current = null;
                 break;
+              }
 
               case 'lookup_error':
                 if (watchdogRef.current) {
@@ -241,7 +316,13 @@ export function useStreamingLookup(): UseStreamingLookupReturn {
               fallbackLookup(ip, options);
               return prev; // Keep isStreaming true, fallback will set it false
             }
-            return { ...prev, isStreaming: false };
+            // We already have a result — an error here means the LLM phase died.
+            // Resolve a still-pending analysis to 'unavailable' so the panel stops shimmering.
+            return {
+              ...prev,
+              isStreaming: false,
+              llmStatus: prev.llmStatus === 'analyzing' ? 'unavailable' : prev.llmStatus,
+            };
           });
         };
       } catch {

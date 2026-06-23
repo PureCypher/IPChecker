@@ -8,6 +8,7 @@ import { MetricTile } from './glass/MetricTile.js';
 import { StatusBadge, type StatusVariant } from './glass/StatusBadge.js';
 import { FlagChip } from './glass/FlagChip.js';
 import { ProviderRow, type ProviderStatus } from './glass/ProviderRow.js';
+import type { LlmStatus } from '../hooks/useStreamingLookup.js';
 
 // Lazy load map component (heavy dependency)
 const MapView = lazy(() => import('./MapView.js').then((m) => ({ default: m.MapView })));
@@ -15,6 +16,8 @@ const MapView = lazy(() => import('./MapView.js').then((m) => ({ default: m.MapV
 interface ResultsSectionProps {
   result: CorrelatedIpRecord | null;
   error: string | null;
+  /** Async AI analysis lifecycle (contract C1). Defaults to 'idle' for non-streaming callers. */
+  llmStatus?: LlmStatus;
 }
 
 /** Map a record source enum to the StatusBadge variant (spec §4 / VerdictCard rule 5). */
@@ -60,7 +63,7 @@ function formatTtl(seconds: number): string {
   return `${Math.floor(seconds / 60)}m`;
 }
 
-export function ResultsSection({ result, error }: ResultsSectionProps) {
+export function ResultsSection({ result, error, llmStatus = 'idle' }: ResultsSectionProps) {
   const [expandedProviders, setExpandedProviders] = useState<Set<string>>(new Set());
   const [showConflicts, setShowConflicts] = useState(false);
 
@@ -127,6 +130,14 @@ export function ResultsSection({ result, error }: ResultsSectionProps) {
 
   const hasThreat =
     result.threat?.riskLevel !== undefined || result.threat?.abuseScore !== undefined;
+
+  // C1 AI-analysis seam: derive a single presentation state for the panel.
+  const llmAnalysis = result.metadata?.llmAnalysis;
+  const aiPanelState: 'ready' | 'analyzing' | 'unavailable' = llmAnalysis
+    ? 'ready'
+    : llmStatus === 'unavailable'
+      ? 'unavailable'
+      : 'analyzing';
 
   return (
     <section className="container mx-auto px-4 py-8">
@@ -371,14 +382,29 @@ export function ResultsSection({ result, error }: ResultsSectionProps) {
         {/* ── AI Analysis (restyled in TB-2; wrapped in glass here) ── */}
         {/* C1 hydration point: TB-2 fills this skeleton when the llm_analysis SSE event lands */}
         <GlassPanel accent="scan" className="rounded-panel p-6">
-          {result.metadata?.llmAnalysis ? (
-            <AIAnalysis analysis={result.metadata.llmAnalysis} />
+          {aiPanelState === 'ready' && llmAnalysis ? (
+            <AIAnalysis analysis={llmAnalysis} />
+          ) : aiPanelState === 'unavailable' ? (
+            <div className="flex items-center gap-3" role="status">
+              <span aria-hidden="true" className="text-text-muted">
+                ◌
+              </span>
+              <p className="font-mono text-xs text-text-muted">
+                AI analysis unavailable for this lookup.
+              </p>
+            </div>
           ) : (
-            <div className="flex flex-col gap-3" aria-busy="true" aria-label="Analyzing threat intelligence">
+            <div
+              className="flex flex-col gap-3"
+              aria-busy="true"
+              aria-label="Analyzing threat intelligence"
+            >
               <div className="h-4 w-48 animate-shimmer rounded-pill bg-glass/40" />
               <div className="h-3 w-full animate-shimmer rounded-pill bg-glass/30" />
               <div className="h-3 w-5/6 animate-shimmer rounded-pill bg-glass/30" />
-              <p className="mt-1 font-mono text-xs text-text-muted">Analyzing threat intelligence…</p>
+              <p className="mt-1 font-mono text-xs text-text-muted">
+                Analyzing threat intelligence…
+              </p>
             </div>
           )}
         </GlassPanel>

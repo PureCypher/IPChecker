@@ -220,7 +220,11 @@ function AppContent() {
                 </div>
               </div>
             )}
-            <ResultsSection result={streaming.result} error={streaming.error} />
+            <ResultsSection
+              result={streaming.result}
+              error={streaming.error}
+              llmStatus={streaming.llmStatus}
+            />
           </>
         )}
 

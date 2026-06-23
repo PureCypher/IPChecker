@@ -103,6 +103,16 @@ export function VerdictCard({
     ? resolveSourceVariant(result.metadata?.source, fromCache)
     : null;
 
+  // C2: a stale record is being refreshed in the background — the whole card,
+  // not just the badge, should read "refreshing". An amber ambient glow is
+  // layered on; for a malicious(alert) card we keep the alert glow dominant so
+  // the threat signal is never softened by the refresh tint.
+  const isStale = result?.metadata?.source === 'stale';
+  const staleGlow =
+    isStale && accent !== 'alert'
+      ? 'shadow-[0_8px_40px_rgb(0_0_0/0.4),0_0_70px_-18px_rgb(var(--amber)/0.4)]'
+      : '';
+
   const summary = result ? buildSummary(result, providerCount) : '';
 
   // C4 "N of M providers unavailable" line.
@@ -124,7 +134,8 @@ export function VerdictCard({
     <GlassPanel
       ambient
       accent={accent}
-      className={`flex flex-col items-center gap-5 rounded-3xl p-6 sm:p-8 ${className ?? ''}`}
+      data-stale={isStale ? 'true' : undefined}
+      className={`flex flex-col items-center gap-5 rounded-3xl p-6 sm:p-8 ${staleGlow} ${className ?? ''}`}
     >
       <ConsensusCore
         completedProviders={completedProviders}
@@ -148,6 +159,26 @@ export function VerdictCard({
 
         {summary && (
           <p className="max-w-prose font-display text-sm text-text-muted">{summary}</p>
+        )}
+
+        {/* C2: subtle re-scan shimmer while a stale record refreshes in the
+            background. Motion is gated off under prefers-reduced-motion (the
+            global rule neutralises animate-shimmer), leaving a static amber bar
+            + the "re-scanning" caption so the affordance survives colorblind +
+            reduced-motion users. Suppressed during the live stream. */}
+        {isStale && !isStreaming && (
+          <div
+            className="mt-1 flex w-full max-w-xs flex-col items-center gap-1.5"
+            aria-live="polite"
+          >
+            <span
+              aria-hidden="true"
+              className="h-0.5 w-full animate-shimmer rounded-pill bg-amber/30"
+            />
+            <span className="font-mono text-[0.7rem] uppercase tracking-[0.06em] text-amber">
+              Re-scanning…
+            </span>
+          </div>
         )}
 
         <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
