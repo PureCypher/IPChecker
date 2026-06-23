@@ -1,21 +1,23 @@
 # IP Intelligence Correlator
 
-Ever wondered what's behind an IP address? This platform gives you the full picture by querying 19+ threat intelligence providers simultaneously and intelligently combining their insights. Think of it as a background check for IP addresses - complete with geolocation, threat scoring, VPN detection, and even AI-powered analysis.
+Ever wondered what's behind an IP address? This platform gives you the full picture by querying 26 IP-intelligence and threat providers simultaneously and intelligently combining their insights. Think of it as a background check for IP addresses — complete with geolocation, threat scoring, VPN/proxy/Tor detection, and AI-powered analysis. Beyond single and bulk lookups it also does WHOIS, mass reverse-DNS, and URL geofencing.
 
-Built for both developers and security teams, it handles everything from single lookups to bulk processing while keeping your API costs low through smart caching.
+Built for both developers and security teams, it handles everything from a single streamed lookup to bulk processing while keeping your API costs low through smart caching.
 
 ## Features
 
-- **Multi-Provider Aggregation**: Queries 19+ IP lookup and threat intelligence providers in parallel (AbuseIPDB, VirusTotal, Shodan, GreyNoise, AlienVault OTX, ProxyCheck.io, and more)
-- **VPN/Proxy Detection**: Advanced VPN provider identification with support for ProtonVPN, NordVPN, ExpressVPN, and 10+ other major providers
-- **AI-Powered Threat Analysis**: Local LLM integration via Ollama for intelligent threat assessment and risk scoring with MITRE ATT&CK mapping
-- **Intelligent Caching**: 30-day Redis cache with automatic TTL refresh
-- **Data Correlation**: Smart conflict resolution using trust-weighted voting across providers
+- **Multi-Provider Aggregation**: Queries 26 IP-lookup and threat-intelligence providers in parallel (AbuseIPDB, VirusTotal, Shodan, GreyNoise, AlienVault OTX, CrowdSec, IPQualityScore, ProxyCheck.io, Spamhaus, and more)
+- **Live Streaming Lookups (SSE)**: Watch providers report in real time over Server-Sent Events; the trust-weighted verdict lands immediately and AI analysis hydrates asynchronously
+- **WHOIS Lookup**: IP or domain WHOIS (RDAP) with caching and optional LLM analysis
+- **Mass Reverse DNS**: Batch PTR resolution with forward-confirmed (FCrDNS) validation, CSV/TXT upload, and streaming progress
+- **URL Geofencing**: Check whether a URL serves different content by region via a Tor exit-node pool, with a consensus verdict
+- **VPN/Proxy/Tor Detection**: Layered VPN-provider identification (ProtonVPN, NordVPN, ExpressVPN, and 10+ others) via ProxyCheck.io operator data → ASN mapping → org pattern matching
+- **AI-Powered Threat Analysis**: Local (Ollama) or cloud OpenAI-compatible LLM for threat assessment, risk scoring, and MITRE ATT&CK mapping — runs out-of-band so it never blocks the verdict
+- **Honest, Resilient Data**: trust-weighted correlation, real stale-while-revalidate caching, per-provider timeout vs failure distinction, and fail-loud behavior on total outage (never reports false-clean)
+- **Multi-Replica Ready**: Redis-backed rate limiting shared across replicas, fail-fast config validation, authenticated metrics
 - **Circuit Breakers**: Per-provider resilience with automatic recovery
-- **Graceful Degradation**: Serves stale data and queues background refreshes under high load
-- **Bulk Processing**: Process multiple IPs simultaneously with CSV export functionality
-- **Dark Mode UI**: Clean, responsive interface built with Tailwind CSS
-- **Production-Ready**: Docker Compose orchestration, structured logging, health checks
+- **Elevated Cyber-Glass UI**: Distinctive dark glassmorphism interface (React + Tailwind) with a live "Consensus Core", interactive maps, accessible to WCAG 2.2 (Lighthouse a11y 100)
+- **Observability**: Prometheus `/metrics` (admin-key protected), structured logging, health/liveness/readiness probes, optional Sentry (PII-scrubbed)
 - **API Documentation**: Interactive OpenAPI docs with Scalar UI
 
 ## Architecture
@@ -221,10 +223,60 @@ Response (200 OK):
 }
 ```
 
+### Streaming Lookup (SSE)
+
+```http
+GET /api/v1/lookup/stream?ip=8.8.8.8&includeLLMAnalysis=true
+Accept: text/event-stream
+```
+
+Emits Server-Sent Events as the lookup progresses: `provider_complete` per provider, `lookup_complete` with the trust-weighted verdict, and a separate async `llm_analysis` event when AI analysis finishes (it never blocks the verdict). Powers the UI's live Consensus Core.
+
+### CIDR Lookup
+
+```http
+POST /api/v1/lookup/cidr
+Content-Type: application/json
+
+{ "cidr": "8.8.8.0/28", "includeLLMAnalysis": false }
+```
+
+### WHOIS
+
+```http
+GET /api/v1/whois?target=8.8.8.8        # IP or domain
+```
+
+Returns structured WHOIS (RDAP) data — registrar, nameservers, registration/expiry dates, country — plus optional LLM analysis. Cached (24h data / 6h analysis).
+
+### Reverse DNS (batch + streaming)
+
+```http
+POST /api/v1/reverse-dns              # batch JSON response
+POST /api/v1/reverse-dns/stream       # SSE progress
+Content-Type: application/json
+
+{ "ips": ["8.8.8.8", "1.1.1.1"] }
+```
+
+Resolves PTR records with forward-confirmed (FCrDNS) validation. The frontend also accepts CSV/TXT upload.
+
+### Geofence URL Check
+
+```http
+GET  /api/v1/geofence/regions         # list available regions
+POST /api/v1/geofence/stream          # SSE per-region results + verdict
+Content-Type: application/json
+
+{ "url": "https://example.com", "regions": ["us", "gb", "de"] }
+```
+
+Fetches a URL from multiple regions through a Tor exit-node pool and reports whether content differs by region (a consensus geofencing verdict).
+
 ### System Health
 
 ```http
-GET /api/health
+GET /api/health        # also /api/health/live (liveness), /api/health/ready (readiness)
 ```
 
 Response:
@@ -377,18 +429,27 @@ PROXYCHECK_KEY=your_key_here          # proxycheck.io (1k req/day free, 100/day 
 VPNAPI_KEY=your_key_here              # vpnapi.io (1k req/day free)
 IPHUB_KEY=your_key_here               # iphub.info (1k req/day free)
 
-# LLM Configuration
-OLLAMA_URL=http://ollama:11434        # Ollama API endpoint
-OLLAMA_MODEL=qwen3:0.6b               # Model to use for analysis
+# LLM Configuration (two modes)
+LLM_PROVIDER=openai                   # "ollama" (local) or "openai" (cloud-compatible: Groq, Together, OpenRouter…)
+LLM_API_KEY=your_key_here             # for LLM_PROVIDER=openai
+LLM_API_URL=https://api.groq.com/openai/v1
+LLM_MODEL=llama-3.3-70b-versatile
+OLLAMA_URL=http://ollama:11434        # for LLM_PROVIDER=ollama
+OLLAMA_MODEL=...
 LLM_ENABLED=true                      # Enable/disable AI analysis
 
 # Performance Tuning
-PROVIDER_CONCURRENCY=4                # Max parallel provider requests
+PROVIDER_CONCURRENCY=16               # Max parallel provider requests
 CACHE_TTL_SECONDS=2592000             # 30 days
 RATE_LIMIT_PER_MINUTE=60              # Per-IP rate limit
 
-# Admin Access
-ADMIN_API_KEY=your_secure_key_here    # Protect admin endpoints
+# Admin Access + multi-replica / security (P5)
+ADMIN_API_KEY=your_secure_key_here    # Protects admin endpoints AND /metrics (min 32 chars in prod)
+RATE_LIMIT_REDIS_ENABLED=true         # Share the rate limit across replicas (auto-on when REDIS_URL is set)
+RATE_LIMIT_ALLOWLIST=127.0.0.1        # Comma-separated IPs exempt from rate limiting
+CORS_ORIGIN=                          # Comma-separated allowed origins (required in prod)
+CORS_ALLOWED_METHODS=GET,POST,OPTIONS
+CORS_ALLOWED_HEADERS=Content-Type,X-API-Key,X-Admin-Key
 ```
 
 ### Getting API Keys
@@ -445,7 +506,7 @@ No single API is perfect at detecting VPNs. We start with specialized detection 
 
 ### Keep Providers Isolated (Circuit Breakers)
 
-One slow or failing provider shouldn't tank your entire lookup. Each provider gets its own circuit breaker - after 5 consecutive failures, we give it a 60-second timeout. The other 18 providers keep working normally.
+One slow or failing provider shouldn't tank your entire lookup. Each provider gets its own circuit breaker - after 5 consecutive failures, we give it a 60-second timeout. The other 25 providers keep working normally. And a per-provider deadline race means a straggler is marked `timedOut` (distinct from a hard failure) rather than holding up the verdict.
 
 ### Run Your AI Locally
 
@@ -453,9 +514,9 @@ We use Ollama to run threat analysis with a local LLM. Why local? Privacy. Your 
 
 **Trade-off:** You need some extra compute resources, but it's worth it for the privacy benefit.
 
-### No Real-Time Streaming
+### Stream Results, Don't Block
 
-We could add WebSockets and stream updates in real-time, but honestly? Most use cases don't need it. The added complexity isn't worth it. If you need fresh data, just hit the API with `forceRefresh: true`.
+A multi-provider lookup takes a moment, so the UI streams it over Server-Sent Events (`/api/v1/lookup/stream`): each provider's result appears as it arrives, the trust-weighted verdict lands the instant enough providers have reported, and the slower AI analysis hydrates afterward via a separate `llm_analysis` event. We chose SSE over WebSockets deliberately — it's one-directional, survives proxies, and needs no extra protocol. If you just want a plain JSON answer, `POST /api/v1/lookup` still returns the full record in one shot.
 
 ## Project Structure
 
@@ -488,12 +549,13 @@ IPChecker/
 
 ## Security
 
-- **Rate Limiting**: 60 requests per minute per IP (configurable)
+- **Rate Limiting**: 60 requests/minute per client IP (configurable), **Redis-backed so the limit is shared across replicas**, with a configurable allowlist
+- **Fail-Fast Config**: All environment variables are Zod-validated at startup; the server refuses to start on a bad/missing required secret (e.g. `ADMIN_API_KEY` < 32 chars in production)
 - **Input Validation**: Strict IP format checks, blocks private/reserved IPs
-- **Security Headers**: HSTS, CSP, X-Frame-Options, and other standard protections
-- **Admin Endpoints**: Protected by `X-Admin-Key` header
-- **No PII Logging**: IP addresses redacted in logs (configurable)
-- **Local LLM**: Threat analysis runs locally, no data sent to external AI services
+- **Security Headers + CORS**: HSTS, CSP, X-Frame-Options, plus an explicit CORS method/header allowlist (credentials only with an explicit origin)
+- **Admin Endpoints**: Protected by a timing-safe `X-Admin-Key` check — **including the Prometheus `/metrics` endpoint**
+- **No Secrets in Telemetry**: `api_key`/auth headers scrubbed from access logs; Sentry runs with `sendDefaultPii: false` and a `beforeSend` scrub of auth headers and query strings; metrics labels use `unmatched` for 404s instead of raw URLs
+- **Local LLM Option**: Run threat analysis locally via Ollama so no data leaves your infrastructure (a cloud OpenAI-compatible provider is also supported)
 
 ## Testing
 
@@ -582,16 +644,26 @@ Based on production benchmarks:
 
 ## Future Enhancements
 
+- [x] Real-time streaming lookups (delivered via SSE)
+- [x] Prometheus metrics export (`/metrics`, admin-key protected)
+- [x] Redis-backed rate limiting for multi-replica deployments
 - [ ] Background job processing with BullMQ (async lookups)
 - [ ] Load detection and backpressure handling
 - [ ] Historical data tracking (time-series)
-- [ ] Prometheus metrics export
-- [ ] Admin dashboard UI
 - [ ] Webhook notifications for high-risk IPs
 - [ ] Integration with SIEM platforms
-- [ ] Real-time WebSocket updates for ongoing lookups
 
 ## What's New?
+
+### June 2026 — Platform redesign + reliability overhaul
+
+A major release across the whole stack:
+
+- **New capabilities**: WHOIS (IP/domain, RDAP + optional LLM), mass **Reverse DNS** with FCrDNS validation and CSV upload, and **URL geofencing** through a Tor exit-node pool.
+- **Live streaming lookups**: the lookup now streams over SSE — providers light up as they report, the verdict returns immediately, and AI analysis hydrates out-of-band.
+- **Backend reliability**: scrubbed telemetry, abort-aware timeouts, retry/`Retry-After` handling, real stale-while-revalidate caching, fail-loud-on-outage correlation (no more false-clean), and contract-honest per-provider `timedOut` vs failed states.
+- **Operational hardening**: Zod-validated fail-fast config, Redis-backed rate limiting for multi-replica safety, admin-key-protected `/metrics`, CORS method/header allowlist, and Sentry PII scrubbing.
+- **Elevated Cyber-Glass UI**: a full visual redesign — glassmorphism, a live "Consensus Core" verdict animation, restyled WHOIS/Reverse-DNS/Geofence/Compare/Bulk/Dashboard tabs, full reduced-motion support, mobile-responsive, and Lighthouse accessibility 100.
 
 ### January 2026 Updates
 

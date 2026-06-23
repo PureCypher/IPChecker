@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-IP Intelligence Correlator — a multi-provider IP lookup platform that queries 26 threat intelligence providers in parallel, correlates results using trust-weighted voting, and optionally runs LLM-powered threat analysis. Built with Fastify + React + TypeScript as an npm workspaces monorepo.
+IP Intelligence Correlator — a multi-provider IP lookup platform that queries 26 threat intelligence providers in parallel, correlates results using trust-weighted voting, and optionally runs LLM-powered threat analysis. It also provides WHOIS (RDAP), mass reverse-DNS (FCrDNS), and URL geofencing (via a Tor exit-node pool). Lookups stream over SSE. Built with Fastify + React + TypeScript as an npm workspaces monorepo.
 
 ## Commands
 
@@ -79,11 +79,11 @@ Trust ranks (1-10) are configurable via env vars and drive conflict resolution i
 
 ### Frontend Architecture
 
-React SPA with tabs: IP Lookup (streaming), Bulk Lookup, Compare, Dashboard. Key patterns:
-- `useStreamingLookup` hook consumes SSE from `/api/v1/lookup/stream` for real-time provider progress
+React SPA with tabs: IP Lookup (streaming), Bulk Lookup, Compare, WHOIS, Reverse DNS, Geofence, Dashboard. The UI is the "Elevated Cyber-Glass" design system (glassmorphism on a `--void` canvas; glass primitives in `frontend/src/components/glass/`, design tokens in `frontend/src/styles/index.css` + `tailwind.config.js`; all motion gated behind `prefers-reduced-motion`). Key patterns:
+- `useStreamingLookup` hook consumes SSE from `/api/v1/lookup/stream` (provider progress + verdict + async `llm_analysis`); `useReverseDnsLookup` / `useGeofenceStream` / `useWhoisLookup` for the other capabilities
 - `@tanstack/react-query` for data fetching (health, stats)
-- Leaflet maps for geolocation visualization
-- `ApiClient` singleton in `frontend/src/lib/api.ts`
+- Leaflet maps for geolocation visualization; recharts theming via `frontend/src/lib/chart-theme.ts`
+- `ApiClient` singleton in `frontend/src/lib/api.ts` (throws a typed `ApiError`)
 
 ### Database
 
@@ -95,7 +95,7 @@ Two-tier: Redis (primary, 30-day TTL with background refresh at 25 days) → Pos
 
 ### Configuration
 
-All config flows through `backend/src/config/env.ts`. Provider API keys are optional — providers auto-disable when keys are missing. LLM supports two modes: `LLM_PROVIDER=ollama` (local) or `LLM_PROVIDER=openai` (cloud-compatible: Groq, Together AI, OpenRouter, etc.).
+All config flows through `backend/src/config/env.ts`, which Zod-validates the environment at startup and fails fast (one aggregated error) on a bad/missing required secret. Provider API keys are optional — providers auto-disable when keys are missing. LLM supports two modes: `LLM_PROVIDER=ollama` (local) or `LLM_PROVIDER=openai` (cloud-compatible: Groq, Together AI, OpenRouter, etc.). Operational/security env (P5): `RATE_LIMIT_REDIS_ENABLED` (shared cross-replica rate limiting), `RATE_LIMIT_ALLOWLIST`, `CORS_ORIGIN`/`CORS_ALLOWED_METHODS`/`CORS_ALLOWED_HEADERS`, and `PROXYCHECK_BASE_URL`. The Prometheus `/metrics` endpoint requires the `X-Admin-Key` header.
 
 ## Key Conventions
 
