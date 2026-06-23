@@ -22,6 +22,7 @@ export const ProviderResultSchema = z.object({
   success: z.boolean(),
   latencyMs: z.number(),
   error: z.string().optional(),
+  timedOut: z.boolean().optional(),
 
   // Normalized fields
   asn: z.string().nullable().optional(),
