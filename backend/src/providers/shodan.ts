@@ -1,7 +1,25 @@
+import { z } from 'zod';
 import type { ProviderResult } from '@ipintel/shared';
 import { BaseProvider } from './base-provider.js';
 import { ProviderHttpError } from './provider-error.js';
-import type { ShodanResponse } from './types/shodan-response.js';
+import { parseProviderResponse } from './parse-response.js';
+
+// Only the fields this provider actually reads; extra fields are preserved via passthrough().
+const ShodanSchema = z
+  .object({
+    asn: z.string().optional(),
+    org: z.string().optional(),
+    isp: z.string().optional(),
+    country_code: z.string().optional(),
+    region_code: z.string().optional(),
+    city: z.string().optional(),
+    latitude: z.number().optional(),
+    longitude: z.number().optional(),
+    tags: z.array(z.string()).optional(),
+    last_update: z.string().optional(),
+  })
+  .passthrough();
+
 
 /**
  * Shodan provider - Internet-wide infrastructure scanner
@@ -52,7 +70,7 @@ export class ShodanProvider extends BaseProvider {
       );
     }
 
-    const data = await response.json() as ShodanResponse;
+    const data = parseProviderResponse(ShodanSchema, await response.json(), this.config.name);
 
     // Parse coordinates
     let latitude: number | null = null;

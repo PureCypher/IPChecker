@@ -1,7 +1,26 @@
+import { z } from 'zod';
 import type { ProviderResult } from '@ipintel/shared';
 import { BaseProvider } from './base-provider.js';
 import { ProviderHttpError } from './provider-error.js';
-import type { AbuseIPDBResponse } from './types/abuseipdb-response.js';
+import { parseProviderResponse } from './parse-response.js';
+
+// Only the fields this provider actually reads; extra fields are preserved via passthrough().
+const AbuseIPDBSchema = z
+  .object({
+    data: z
+      .object({
+        abuseConfidenceScore: z.number().optional(),
+        isTor: z.boolean().optional(),
+        usageType: z.string().optional(),
+        isp: z.string().optional(),
+        countryCode: z.string().optional(),
+        lastReportedAt: z.string().nullable().optional(),
+      })
+      .passthrough()
+      .optional(),
+  })
+  .passthrough();
+
 
 /**
  * AbuseIPDB provider - Threat intelligence database
@@ -44,7 +63,7 @@ export class AbuseIPDBProvider extends BaseProvider {
       );
     }
 
-    const result = await response.json() as AbuseIPDBResponse;
+    const result = parseProviderResponse(AbuseIPDBSchema, await response.json(), this.config.name);
     const data = result.data;
 
     if (!data) {

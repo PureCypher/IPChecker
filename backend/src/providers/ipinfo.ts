@@ -1,6 +1,29 @@
+import { z } from 'zod';
 import type { ProviderResult } from '@ipintel/shared';
 import { BaseProvider } from './base-provider.js';
-import type { IpInfoResponse } from './types/ipinfo-response.js';
+import { parseProviderResponse } from './parse-response.js';
+
+// Only the fields this provider actually reads; extra fields are preserved via passthrough().
+const IpInfoSchema = z
+  .object({
+    org: z.string().optional(),
+    loc: z.string().optional(),
+    country: z.string().optional(),
+    region: z.string().optional(),
+    city: z.string().optional(),
+    timezone: z.string().optional(),
+    privacy: z
+      .object({
+        vpn: z.boolean().optional(),
+        proxy: z.boolean().optional(),
+        tor: z.boolean().optional(),
+        hosting: z.boolean().optional(),
+      })
+      .passthrough()
+      .optional(),
+  })
+  .passthrough();
+
 
 /**
  * IPInfo.io provider (free tier: 50k req/month)
@@ -37,7 +60,7 @@ export class IpInfoProvider extends BaseProvider {
       );
     }
 
-    const data = await response.json() as IpInfoResponse;
+    const data = parseProviderResponse(IpInfoSchema, await response.json(), this.config.name);
 
     // Parse ASN and org from 'org' field (format: "AS15169 Google LLC")
     let asn: string | undefined;
