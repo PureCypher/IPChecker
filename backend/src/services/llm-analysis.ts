@@ -3,6 +3,7 @@ import { getEnvNumber, getEnvString, getEnvBool } from '../utils/helpers.js';
 import { logger } from '../config/logger.js';
 import { ThreatIntelExtractor } from './threat-intel-extractors.js';
 import { resolveModel } from './llm-model.js';
+import { CircuitBreaker } from '../utils/circuit-breaker.js';
 
 export interface ThreatIndicatorDetail {
   indicator: string;
@@ -125,6 +126,7 @@ export class LLMAnalysisService {
   private enabled: boolean;
   private timeoutMs: number;
   private threatIntelExtractor: ThreatIntelExtractor;
+  private circuitBreaker: CircuitBreaker;
 
   constructor() {
     const providerRaw = getEnvString('LLM_PROVIDER', 'ollama').toLowerCase();
@@ -135,8 +137,13 @@ export class LLMAnalysisService {
     this.openaiApiKey = getEnvString('LLM_API_KEY', '');
     this.model = resolveModel(this.provider);
     this.enabled = getEnvBool('LLM_ENABLED', true);
-    this.timeoutMs = getEnvNumber('LLM_TIMEOUT_MS', 30000);
+    this.timeoutMs = getEnvNumber('LLM_TIMEOUT_MS', 8000);
     this.threatIntelExtractor = new ThreatIntelExtractor();
+    this.circuitBreaker = new CircuitBreaker('llm', {
+      failureThreshold: getEnvNumber('LLM_CB_FAILURE_THRESHOLD', 3),
+      resetTimeoutMs: getEnvNumber('LLM_CB_RESET_TIMEOUT_MS', 30000),
+      halfOpenAttempts: 1,
+    });
 
     if (this.provider === 'openai' && !this.openaiApiKey) {
       logger.warn('LLM_PROVIDER is set to "openai" but LLM_API_KEY is missing — LLM analysis will be disabled');
@@ -194,16 +201,22 @@ export class LLMAnalysisService {
     }
 
     try {
-      const prompt = this.buildAnalysisPrompt(record);
-      const response = await this.callLLM(prompt);
+      const preAnalysis = this.performPreAnalysis(record);
+      const prompt = this.buildAnalysisPrompt(record, preAnalysis);
 
-      if (!response) {
-        return null;
-      }
+      // The breaker short-circuits (throws) when OPEN, so a known-down LLM
+      // returns null instantly instead of paying the full timeout.
+      const response = await this.circuitBreaker.execute(async () => {
+        const content = await this.callLLM(prompt);
+        if (content === null) {
+          throw new Error('LLM call returned no content');
+        }
+        return content;
+      });
 
-      return this.parseAnalysisResponse(response, record);
+      return this.parseAnalysisResponse(response, record, preAnalysis);
     } catch (error) {
-      logger.error({ error }, 'LLM analysis failed');
+      logger.warn({ error }, 'LLM analysis unavailable, continuing without');
       return null;
     }
   }
@@ -304,12 +317,14 @@ export class LLMAnalysisService {
   /**
    * Build the analysis prompt from IP record data
    */
-  private buildAnalysisPrompt(record: CorrelatedIpRecord): string {
+  private buildAnalysisPrompt(
+    record: CorrelatedIpRecord,
+    preAnalysis: ReturnType<LLMAnalysisService['performPreAnalysis']>
+  ): string {
     // Collect all relevant data points
     const dataPoints = this.collectDataPoints(record);
     const threatIntel = this.extractThreatIntelligence(record);
     const attackContext = this.extractAttackContext(record);
-    const preAnalysis = this.performPreAnalysis(record);
 
     return `You are a senior SOC analyst analyzing IP threat intelligence.
 
@@ -1063,9 +1078,9 @@ Rules:
    */
   private parseAnalysisResponse(
     response: string,
-    record: CorrelatedIpRecord
+    record: CorrelatedIpRecord,
+    preAnalysis: ReturnType<LLMAnalysisService['performPreAnalysis']>
   ): LLMAnalysisResult {
-    const preAnalysis = this.performPreAnalysis(record);
 
     // Extract enriched threat intelligence
     const providers = record.metadata?.providers || [];
