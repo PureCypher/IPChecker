@@ -100,32 +100,22 @@ export async function streamingLookupRoutes(
         if (!forceRefresh) {
           const cached = await ipLookupService.getCached(ip);
           if (cached) {
-            // If LLM analysis is requested but missing from cache, add it
-            if (includeLLMAnalysis && ipLookupService.isLlmEnabled() && !cached.metadata?.llmAnalysis) {
-              sendEvent({
-                event: 'llm_start',
-              });
-              try {
-                const withLlm = await ipLookupService.lookup(ip, false, true);
-                sendEvent({
-                  event: 'lookup_complete',
-                  data: withLlm,
-                  cached: true,
-                });
-              } catch {
-                // LLM failed, send cached result without it
-                sendEvent({
-                  event: 'lookup_complete',
-                  data: cached,
-                  cached: true,
-                });
-              }
-            } else {
-              sendEvent({
-                event: 'lookup_complete',
-                data: cached,
-                cached: true,
-              });
+            // Deliver the cached verdict immediately (contract C1).
+            sendEvent({
+              event: 'lookup_complete',
+              data: cached,
+              cached: true,
+            });
+            // Enrich with LLM out-of-band as a separate event if analysis is
+            // requested and not already present in the cached record.
+            if (
+              includeLLMAnalysis &&
+              ipLookupService.isLlmEnabled() &&
+              !cached.metadata?.llmAnalysis
+            ) {
+              sendEvent({ event: 'llm_start' });
+              const enriched = await ipLookupService.enrichWithLLM(cached);
+              sendEvent({ event: 'llm_analysis', data: enriched?.metadata?.llmAnalysis ?? null });
             }
             raw.end();
             return reply.hijack();
@@ -195,33 +185,14 @@ export async function streamingLookupRoutes(
           data: correlatedRecord,
         });
 
-        // If LLM analysis is requested and enabled, do it as a separate step
-        if (includeLLMAnalysis && ipLookupService.isLlmEnabled()) {
-          sendEvent({
-            event: 'llm_start',
-          });
+        // Deliver the provider-only verdict immediately (contract C1).
+        sendEvent({ event: 'lookup_complete', data: correlatedRecord });
 
-          try {
-            // Use the public lookup method's LLM logic by re-fetching
-            // with LLM analysis. The result is already cached so this
-            // will just add the LLM analysis layer.
-            const withLlm = await ipLookupService.lookup(ip, false, true);
-            sendEvent({
-              event: 'lookup_complete',
-              data: withLlm,
-            });
-          } catch {
-            // LLM failed, send the result without it
-            sendEvent({
-              event: 'lookup_complete',
-              data: correlatedRecord,
-            });
-          }
-        } else {
-          sendEvent({
-            event: 'lookup_complete',
-            data: correlatedRecord,
-          });
+        // Enrich with LLM out-of-band and deliver as a separate event.
+        if (includeLLMAnalysis && ipLookupService.isLlmEnabled()) {
+          sendEvent({ event: 'llm_start' });
+          const enriched = await ipLookupService.enrichWithLLM(correlatedRecord);
+          sendEvent({ event: 'llm_analysis', data: enriched?.metadata?.llmAnalysis ?? null });
         }
 
         raw.end();
