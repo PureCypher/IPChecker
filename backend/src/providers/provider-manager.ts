@@ -10,13 +10,9 @@ import pLimit from 'p-limit';
  */
 export class ProviderManager {
   private providers: Provider[] = [];
-  private limiter: ReturnType<typeof pLimit>;
 
   constructor() {
     this.initializeProviders();
-    // Global concurrency limit across all providers
-    const concurrency = getEnvNumber('PROVIDER_CONCURRENCY', 4);
-    this.limiter = pLimit(concurrency);
   }
 
   /**
@@ -342,6 +338,9 @@ export class ProviderManager {
       result: ProviderResult;
     }) => void
   ): Promise<ProviderResult[]> {
+    // Per-request limiter so concurrent lookups don't share slots and ~22
+    // independent network-bound providers don't serialize into waves.
+    const limiter = pLimit(getEnvNumber('PROVIDER_CONCURRENCY', 16));
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), globalTimeoutMs);
     const total = this.providers.length;
@@ -350,7 +349,7 @@ export class ProviderManager {
     try {
       // Query all providers with concurrency control
       const promises = this.providers.map((provider) =>
-        this.limiter(async () => {
+        limiter(async () => {
           const result = await provider.lookup(ip, controller.signal);
           if (onProgress) {
             completedIndex++;

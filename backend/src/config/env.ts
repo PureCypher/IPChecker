@@ -155,7 +155,7 @@ export const config = {
 
   // Providers
   lookupGlobalTimeoutMs: getEnvNumber('LOOKUP_GLOBAL_TIMEOUT_MS', 5000),
-  providerConcurrency: getEnvNumber('PROVIDER_CONCURRENCY', 4),
+  providerConcurrency: getEnvNumber('PROVIDER_CONCURRENCY', 16),
   providerTimeoutMs: getEnvNumber('PROVIDER_TIMEOUT_MS', 3000),
   providerRetries: getEnvNumber('PROVIDER_RETRIES', 2),
   providerRetryDelayMs: getEnvNumber('PROVIDER_RETRY_DELAY_MS', 500),
