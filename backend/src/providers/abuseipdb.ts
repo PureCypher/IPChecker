@@ -1,5 +1,6 @@
 import type { ProviderResult } from '@ipintel/shared';
 import { BaseProvider } from './base-provider.js';
+import { ProviderHttpError } from './provider-error.js';
 import type { AbuseIPDBResponse } from './types/abuseipdb-response.js';
 
 /**
@@ -36,14 +37,10 @@ export class AbuseIPDBProvider extends BaseProvider {
     );
 
     if (!response.ok) {
-      if (response.status === 429) {
-        throw new Error('AbuseIPDB rate limit exceeded');
-      }
-      if (response.status === 422) {
-        throw new Error('AbuseIPDB: Invalid IP address format');
-      }
-      throw new Error(
-        `AbuseIPDB returned ${response.status}: ${response.statusText}`
+      throw new ProviderHttpError(
+        `AbuseIPDB returned ${response.status}: ${response.statusText}`,
+        response.status,
+        response.headers.get('retry-after')
       );
     }
 

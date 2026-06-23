@@ -141,6 +141,39 @@ describe('helpers', () => {
       await expect(promise).rejects.toThrow('Aborted');
       expect(Date.now() - start).toBeLessThan(1000);
     });
+
+    it('does not retry when isRetryable returns false', async () => {
+      const err = Object.assign(new Error('permanent'), { retryable: false });
+      const fn = vi.fn().mockRejectedValue(err);
+      await expect(
+        retry(fn, { retries: 3, delayMs: 10, isRetryable: (e) => (e as any).retryable === true })
+      ).rejects.toThrow('permanent');
+      expect(fn).toHaveBeenCalledTimes(1);
+    });
+
+    it('still retries when isRetryable returns true', async () => {
+      const err = Object.assign(new Error('transient'), { retryable: true });
+      const fn = vi.fn().mockRejectedValueOnce(err).mockResolvedValue('ok');
+      const result = await retry(fn, {
+        retries: 3,
+        delayMs: 10,
+        isRetryable: (e) => (e as any).retryable === true,
+      });
+      expect(result).toBe('ok');
+      expect(fn).toHaveBeenCalledTimes(2);
+    });
+
+    it('uses error.retryAfterMs for the backoff delay when present', async () => {
+      const err = Object.assign(new Error('throttled'), { retryable: true, retryAfterMs: 40 });
+      const fn = vi.fn().mockRejectedValueOnce(err).mockResolvedValue('ok');
+      const start = Date.now();
+      await retry(fn, {
+        retries: 2,
+        delayMs: 5000, // exponential would be ~5s; retryAfterMs (40ms) must win
+        isRetryable: (e) => (e as any).retryable === true,
+      });
+      expect(Date.now() - start).toBeLessThan(1000);
+    });
   });
 
   describe('formatBytes', () => {

@@ -1,5 +1,6 @@
 import type { ProviderResult } from '@ipintel/shared';
 import { BaseProvider } from './base-provider.js';
+import { ProviderHttpError } from './provider-error.js';
 import type { VirusTotalResponse } from './types/virustotal-response.js';
 
 /**
@@ -31,17 +32,10 @@ export class VirusTotalProvider extends BaseProvider {
     );
 
     if (!response.ok) {
-      if (response.status === 401) {
-        throw new Error('VirusTotal API key is invalid');
-      }
-      if (response.status === 404) {
-        throw new Error('IP address not found in VirusTotal database');
-      }
-      if (response.status === 429) {
-        throw new Error('VirusTotal rate limit exceeded');
-      }
-      throw new Error(
-        `VirusTotal returned ${response.status}: ${response.statusText}`
+      throw new ProviderHttpError(
+        `VirusTotal returned ${response.status}: ${response.statusText}`,
+        response.status,
+        response.headers.get('retry-after')
       );
     }
 

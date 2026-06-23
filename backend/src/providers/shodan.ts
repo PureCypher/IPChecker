@@ -1,5 +1,6 @@
 import type { ProviderResult } from '@ipintel/shared';
 import { BaseProvider } from './base-provider.js';
+import { ProviderHttpError } from './provider-error.js';
 import type { ShodanResponse } from './types/shodan-response.js';
 
 /**
@@ -29,28 +30,25 @@ export class ShodanProvider extends BaseProvider {
       this.config.timeoutMs
     );
 
+    if (response.status === 404) {
+      // IP not found in Shodan database - not an error
+      return {
+        asn: null,
+        org: null,
+        country: null,
+        region: null,
+        city: null,
+        latitude: null,
+        longitude: null,
+        raw: { message: 'No information available' },
+      };
+    }
+
     if (!response.ok) {
-      if (response.status === 401) {
-        throw new Error('Shodan API key is invalid');
-      }
-      if (response.status === 404) {
-        // IP not found in Shodan database - not an error
-        return {
-          asn: null,
-          org: null,
-          country: null,
-          region: null,
-          city: null,
-          latitude: null,
-          longitude: null,
-          raw: { message: 'No information available' },
-        };
-      }
-      if (response.status === 429) {
-        throw new Error('Shodan rate limit exceeded');
-      }
-      throw new Error(
-        `Shodan returned ${response.status}: ${response.statusText}`
+      throw new ProviderHttpError(
+        `Shodan returned ${response.status}: ${response.statusText}`,
+        response.status,
+        response.headers.get('retry-after')
       );
     }
 
